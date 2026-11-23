@@ -77,10 +77,10 @@ const DialogTrigger = React.forwardRef<
     onClick?.(e)
   }
 
-  if (asChild && React.isValidElement(children)) {
-    return React.cloneElement(children as React.ReactElement<any>, {
+  if (asChild && React.isValidElement<React.ComponentPropsWithRef<'button'>>(children)) {
+    return React.cloneElement(children, {
       onClick: handleClick,
-      ref,
+      ref: ref ?? children.props.ref,
     })
   }
 

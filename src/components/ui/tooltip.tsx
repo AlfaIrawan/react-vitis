@@ -70,15 +70,6 @@ function tooltipTransform(side: TooltipProps['side']): string {
   return 'translateX(-50%)'
 }
 
-function mergeRefs<T>(...refs: Array<React.Ref<T> | undefined>): React.RefCallback<T> {
-  return (value) => {
-    for (const ref of refs) {
-      if (typeof ref === 'function') ref(value)
-      else if (ref != null) (ref as React.RefObject<T | null>).current = value
-    }
-  }
-}
-
 export function Tooltip({
   children,
   content,
@@ -157,7 +148,8 @@ export function Tooltip({
     setCoords({ left, top })
   }, [side, sideOffset, compact])
 
-  const handleMouseEnter = (_: React.MouseEvent) => {
+  const handleMouseEnter = (element: HTMLElement) => {
+    triggerRef.current = element
     setOpen(true)
     requestAnimationFrame(() => {
       updatePosition()
@@ -165,7 +157,10 @@ export function Tooltip({
       requestAnimationFrame(updatePosition)
     })
   }
-  const handleMouseLeave = () => setOpen(false)
+  const handleMouseLeave = () => {
+    triggerRef.current = null
+    setOpen(false)
+  }
   
   // Update position when tooltip content changes or window resizes
   React.useEffect(() => {
@@ -182,23 +177,17 @@ export function Tooltip({
 
   const child = React.Children.only(children)
   const childEl = child as React.ReactElement<{
-    ref?: React.Ref<HTMLElement>
-    onMouseEnter?: (e: React.MouseEvent) => void
-    onMouseLeave?: (e: React.MouseEvent) => void
-    onClick?: (e: React.MouseEvent) => void
+    onMouseEnter?: (e: React.MouseEvent<HTMLElement>) => void
+    onMouseLeave?: (e: React.MouseEvent<HTMLElement>) => void
   }>
   const trigger = React.cloneElement(childEl, {
-    ref: mergeRefs(triggerRef, childEl.props.ref),
-    onMouseEnter: (e: React.MouseEvent) => {
-      handleMouseEnter(e)
+    onMouseEnter: (e: React.MouseEvent<HTMLElement>) => {
+      handleMouseEnter(e.currentTarget)
       childEl.props.onMouseEnter?.(e)
     },
-    onMouseLeave: (e: React.MouseEvent) => {
+    onMouseLeave: (e: React.MouseEvent<HTMLElement>) => {
       handleMouseLeave()
       childEl.props.onMouseLeave?.(e)
-    },
-    onClick: (e: React.MouseEvent) => {
-      childEl.props.onClick?.(e)
     },
   })
 
