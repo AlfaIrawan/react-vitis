@@ -19,6 +19,7 @@ export interface EnterpriseColumnVisibilityControlProps<K extends string> {
   visibleCount: number
   onToggle: (key: K) => void
   onShowAll: () => void
+  showAllLabel?: string
   /** Whether showing this (currently hidden) column would exceed the table's column limit.
    * Omit to always allow. */
   canEnable?: (key: K) => boolean
@@ -35,6 +36,7 @@ export function EnterpriseColumnVisibilityControl<K extends string>({
   visibleCount,
   onToggle,
   onShowAll,
+  showAllLabel = 'Show all columns',
   canEnable,
   limitReachedMessage,
 }: EnterpriseColumnVisibilityControlProps<K>) {
@@ -199,7 +201,7 @@ export function EnterpriseColumnVisibilityControl<K extends string>({
                       setSearch('')
                     }}
                   >
-                    <span>Show all columns</span>
+                    <span>{showAllLabel}</span>
                   </button>
                 </div>
               ) : null}

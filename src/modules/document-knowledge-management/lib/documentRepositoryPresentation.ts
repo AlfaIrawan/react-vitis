@@ -95,10 +95,6 @@ export function mapDocumentToRepositoryItem(doc: DocumentResponse, projectName: 
     typeof doc.metadata?.storage_project_name === 'string' && doc.metadata.storage_project_name.trim()
       ? doc.metadata.storage_project_name.trim()
       : projectName
-  const repositoryFileName =
-    typeof doc.metadata?.repository_file_name === 'string' && doc.metadata.repository_file_name.trim()
-      ? doc.metadata.repository_file_name.trim()
-      : doc.title
   const primaryAttachmentId =
     typeof doc.metadata?.primary_attachment_id === 'string' && doc.metadata.primary_attachment_id.trim()
       ? doc.metadata.primary_attachment_id.trim()

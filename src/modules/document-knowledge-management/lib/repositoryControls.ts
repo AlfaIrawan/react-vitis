@@ -1,5 +1,6 @@
-/** Only metadata columns Vitis can display. Document is intentionally always visible. */
+/** Metadata column choices for the Vitis repository. */
 export const REPOSITORY_COLUMN_CHOICES = [
+  { key: 'document', label: 'Document' },
   { key: 'type', label: 'Type' },
   { key: 'capability', label: 'Capability' },
   { key: 'linked', label: 'Linked project / task' },

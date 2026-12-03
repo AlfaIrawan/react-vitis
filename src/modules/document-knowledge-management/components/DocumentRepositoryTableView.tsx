@@ -15,7 +15,6 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Select } from '@/components/ui/select'
-import { EnterpriseColumnFilterDropdown } from '@/components/enterprise/EnterpriseColumnFilterDropdown'
 import { EnterpriseSortableHeaderCell } from '@/components/enterprise/EnterpriseSortableHeaderCell'
 import { useEnterpriseSortableColumns } from '@/components/enterprise/useEnterpriseSortableColumns'
 import { cn } from '@/lib/utils'
@@ -66,8 +65,6 @@ const REPOSITORY_HEADER_BY_KEY = Object.fromEntries(
   PROJECT_LIST_DOCS_HEADERS.map((header) => [header.key, header]),
 ) as Record<RepositoryColumnKey, (typeof PROJECT_LIST_DOCS_HEADERS)[number]>
 
-const REPOSITORY_FILTER_COLUMNS = new Set<RepositoryColumnKey>(['type', 'capability', 'status'])
-
 const REPOSITORY_BODY_CELL_CLASS =
   'border-b border-slate-200/20 px-3 py-2 align-top transition-colors group-hover:bg-accent/20 dark:border-slate-700/20'
 
@@ -94,17 +91,7 @@ function repositoryColumnValue(item: RepositoryItem, key: RepositoryColumnKey): 
   }
 }
 
-function countColumnOptions(values: string[]) {
-  const counts = new Map<string, number>()
-  for (const value of values) {
-    const label = value.trim()
-    if (!label) continue
-    counts.set(label, (counts.get(label) ?? 0) + 1)
-  }
-  return [...counts.entries()]
-    .map(([value, count]) => ({ value, count }))
-    .sort((a, b) => a.value.localeCompare(b.value))
-}
+
 
 export const REPOSITORY_HEADER_CELL_CLASS =
   'select-none border-b-[3px] border-double border-slate-300/90 bg-white/90 px-3 py-2 text-left font-semibold backdrop-blur dark:border-slate-600/80 dark:bg-slate-900/90'
@@ -251,8 +238,6 @@ export function DocumentRepositoryTableView({
     hasSelectionColumn: Boolean(rowSelection),
   })
   const [repositorySort, setRepositorySort] = useState<{ key: RepositoryColumnKey; dir: 'asc' | 'desc' } | null>(null)
-  const [repositoryFilters, setRepositoryFilters] = useState<Partial<Record<RepositoryColumnKey, Set<string>>>>({})
-
   const toggleRepositorySort = (key: RepositoryColumnKey) => {
     setRepositorySort((current) => {
       if (!current || current.key !== key) return { key, dir: 'asc' }
@@ -261,49 +246,18 @@ export function DocumentRepositoryTableView({
     })
   }
 
-  const toggleRepositoryFilter = (key: RepositoryColumnKey, value: string) => {
-    setRepositoryFilters((current) => {
-      const next = new Set(current[key] ?? [])
-      if (next.has(value)) next.delete(value)
-      else next.add(value)
-      return { ...current, [key]: next }
-    })
-  }
-
   const repositoryRows = useMemo(() => {
     if (isProjectListVariant) return items
-    const filtered = items.filter((item) =>
-      (['type', 'capability', 'status'] as const).every((key) => {
-        const selected = repositoryFilters[key]
-        return !selected || selected.size === 0 || selected.has(repositoryColumnValue(item, key))
-      }),
-    )
-    if (!repositorySort) return filtered
+    if (!repositorySort) return items
     const { key, dir } = repositorySort
-    return [...filtered].sort((left, right) => {
+    return [...items].sort((left, right) => {
       const compared = repositoryColumnValue(left, key).localeCompare(repositoryColumnValue(right, key), undefined, {
         numeric: true,
         sensitivity: 'base',
       })
       return dir === 'asc' ? compared : -compared
     })
-  }, [isProjectListVariant, items, repositoryFilters, repositorySort])
-  if (!isProjectListVariant && loading && items.length === 0) {
-    return (
-      <div className="flex h-full min-h-[12rem] w-full flex-1 items-center justify-center rounded-xl border border-dashed border-border/50 px-4 py-10">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
-    )
-  }
-
-  if (!isProjectListVariant && items.length === 0) {
-    return (
-      <div className="flex h-full min-h-[12rem] w-full flex-1 items-center justify-center rounded-xl border border-dashed border-border/50 px-4 py-10 text-center">
-        <p className="text-sm font-medium text-muted-foreground">{emptyMessage}</p>
-      </div>
-    )
-  }
-
+  }, [isProjectListVariant, items, repositorySort])
   const visibleIds = repositoryRows.map(item => item.id)
   const table = (
     <table
@@ -360,7 +314,6 @@ export function DocumentRepositoryTableView({
             <SortableContext items={repositoryColumns.visibleColumnOrder} strategy={rectSortingStrategy}>
               {repositoryColumns.visibleColumnOrder.map((key) => {
                 const header = REPOSITORY_HEADER_BY_KEY[key]
-                const selected = repositoryFilters[key] ?? new Set<string>()
                 return (
                   <EnterpriseSortableHeaderCell
                     key={key}
@@ -373,20 +326,6 @@ export function DocumentRepositoryTableView({
                     widthStyle={repositoryColumns.columnWidthStyle(key)}
                     sortDir={repositorySort?.key === key ? repositorySort.dir : null}
                     onToggleSort={toggleRepositorySort}
-                    filterSlot={
-                      REPOSITORY_FILTER_COLUMNS.has(key) ? (
-                        <EnterpriseColumnFilterDropdown
-                          label={header.label}
-                          ariaLabel={`Filter ${header.label} in table`}
-                          options={countColumnOptions(items.map((item) => repositoryColumnValue(item, key)))}
-                          selected={selected}
-                          onShowAll={() =>
-                            setRepositoryFilters((current) => ({ ...current, [key]: new Set() }))
-                          }
-                          onToggleOption={(value) => toggleRepositoryFilter(key, value)}
-                        />
-                      ) : undefined
-                    }
                     frozenColumnClass={repositoryColumns.frozenColumnHeaderClass}
                     firstColumnTintClass={repositoryColumns.firstColumnTintHeaderClass}
                     isResizing={repositoryColumns.resizingKey === key}
@@ -402,9 +341,9 @@ export function DocumentRepositoryTableView({
         </tr>
       </thead>
       <tbody>
-        {isProjectListVariant && loading && items.length === 0 ? (
+        {loading && items.length === 0 ? (
           <tr>
-            <td colSpan={visibleHeaders.length} className="px-6 py-16 text-center text-sm text-muted-foreground">
+            <td colSpan={isProjectListVariant ? visibleHeaders.length : repositoryColumns.visibleColumnOrder.length + (rowSelection ? 1 : 0)} className="px-6 py-16 text-center text-sm text-muted-foreground">
               <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin" aria-hidden />
               Loading documents…
             </td>

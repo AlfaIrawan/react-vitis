@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  ArrowDownToLine, BookOpenText, Bot, ChevronLeft, ChevronRight, BrainCircuit, ClipboardList, FileStack, FileText, Filter, FolderOpen, FolderPlus, MoreHorizontal,
-  ArrowRightLeft, Eye, FileClock, GitBranch, History, Home, LayoutGrid, LayoutList, Link2, Mic, PanelLeft, Plus, RefreshCw, Search, Signal, Sparkles, StickyNote, Table2, Trash2, Upload, X,
+  ArrowDownToLine, Bot, ChevronLeft, ChevronRight, BrainCircuit, ClipboardList, FileStack, FileText, Filter, FolderOpen, FolderPlus, MoreHorizontal,
+  ArrowRightLeft, Eye, FileClock, GitBranch, History, Home, LayoutGrid, LayoutList, Link2, Mic, PanelLeft, Plus, RefreshCw, Search, Signal, Sparkles, StickyNote, Trash2, Upload, X,
 } from 'lucide-react'
 import { useMobileLayout } from '@/hooks/useMobileLayout'
 import { useWorkspaceDrawerFocus } from '../lib/useDkmDrawerFocus'
@@ -11,15 +11,15 @@ import { getSession } from '@/auth/authService'
 import { VitisWorkspaceSelector } from '@/modules/projects/components/VitisWorkspaceSelector'
 import { Card } from '@/components/ui/card'
 import {
-  computeWorkspaceMainPanelViewportHeightPx, isWorkspaceNavDocked, measureEnterpriseNavHeightFromMainPanel,
+  computeWorkspaceMainPanelViewportHeightPx,
   workspaceAsideClass, workspaceDockedContentInsetClass, workspaceMainColumnClass, workspaceMainPanelViewportHeightStyle,
-  workspaceNavInnerClass, workspaceNavMenuScrollClass, workspaceOuterGridClass,
+  workspaceNavInnerClass, workspaceNavMenuScrollClass,
 } from '@/lib/workspaceNavLayout'
 import {
   enterpriseCyanGradientActionButtonClass, enterpriseIndigoGradientActionButtonClass,
   enterprisePrimarySolidButtonClass, enterpriseSecondaryButtonClass, registerServicePrimaryButtonClass,
 } from '@/lib/enterpriseButtonClasses'
-import { usePreferencesStore } from '@/stores/preferences-store'
+import { visualPxToLayoutPx } from '@/lib/uiScale'
 import { Badge } from '@/components/ui/badge'
 import { Breadcrumb } from '@/components/ui/breadcrumb'
 import { Button } from '@/components/ui/button'
@@ -54,18 +54,11 @@ const NAV = [
 const GROUPS = ['Command Center', 'Control Library', 'Assurance & Traceability'] as const
 type Panel = (typeof NAV)[number]['id']
 type View = RepositoryLayoutMode | 'table'
-type FilterKey = 'status_code' | 'document_type_code' | 'category_code'
-type Filters = Record<FilterKey, string>
-const FILTERS: Array<{ key: FilterKey; label: string }> = [
-  { key: 'status_code', label: 'Status' },
-  { key: 'document_type_code', label: 'Type' },
-  { key: 'category_code', label: 'Category' },
-]
-const EMPTY_FILTERS: Filters = { status_code: '', document_type_code: '', category_code: '' }
 const SURFACE = 'liquid-glass-enterprise-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-blue-300 ring-2 ring-blue-100 dark:border-blue-800/70 dark:ring-blue-900/50'
 const GROUP_OPTIONS = [{ key: 'type', label: 'Type' }] as const
 const VIEW_LABELS = { folders: 'Document card view', split: 'Split details view' }
 const noop = () => undefined
+const REPOSITORY_COLUMN_LIMIT = 7
 const DEFAULT_HIDDEN_REPOSITORY_COLUMNS: RepositoryColumnChoice[] = ['linked', 'access']
 
 const KPI = [
@@ -99,8 +92,8 @@ export function VitisDocumentKnowledgePage() {
   const mobile = useMobileLayout()
   const [navOverride, setNavOverride] = useState<boolean | null>(null)
   const collapsed = navOverride ?? mobile
-  const sidebarFixed = usePreferencesStore(state => state.preferences.sidebarFixed ?? false)
-  const navDocked = !mobile && isWorkspaceNavDocked(sidebarFixed)
+  // Dock DKM locally without modifying the app-wide sidebar preference.
+  const navDocked = !mobile
   const compactItems = false
   const navSimpleList = false
   const ultraItems = false
@@ -110,33 +103,27 @@ export function VitisDocumentKnowledgePage() {
   const insetRail = showNav && navDocked
   const [showKpi, setShowKpi] = useState(true)
   const [showFilters, setShowFilters] = useState(true)
-  const navRef = useRef<HTMLElement>(null)
   const panelRef = useRef<HTMLElement>(null)
   const mainRef = useRef<HTMLElement>(null)
   const layoutRef = useRef<HTMLDivElement>(null)
   const headerRef = useRef<HTMLDivElement>(null)
   const [panelHeight, setPanelHeight] = useState<number | null>(null)
-  const [navHeight, setNavHeight] = useState<number | null>(null)
 
   // Follow the same viewport/footer calculation as the shared design; fit the navigation
   // to the full right column, including the independent Search & Filters panel.
   useLayoutEffect(() => {
     if (mobile) {
       setPanelHeight(null)
-      setNavHeight(null)
       return
     }
     const measure = () => {
       const section = panelRef.current
       if (!section) return
-      setPanelHeight(computeWorkspaceMainPanelViewportHeightPx(section.getBoundingClientRect().top))
-      setNavHeight(!navDocked && navRef.current
-        ? measureEnterpriseNavHeightFromMainPanel(navRef.current, section)
-        : null)
+      setPanelHeight(visualPxToLayoutPx(computeWorkspaceMainPanelViewportHeightPx(section.getBoundingClientRect().top)))
     }
     measure()
     const frame = window.requestAnimationFrame(measure)
-    const mainBody = mainRef.current?.closest('[data-app-main-body]')
+    const mainBody = mainRef.current?.closest('.app-page-content')
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
     for (const el of [mainBody, headerRef.current, layoutRef.current, mainRef.current, panelRef.current]) {
       if (el) observer?.observe(el)
@@ -164,7 +151,9 @@ export function VitisDocumentKnowledgePage() {
       {!mobile && <Breadcrumb items={[{ label: 'Document & Knowledge Management' }]} />}
       <PageHeader className={mobile ? 'items-center gap-2' : 'flex-wrap'} title="Document & Knowledge Management"
         description={mobile ? undefined : 'Organize documents, templates, knowledge assets, and reusable content linked to projects and work execution'}
-        right={<DkmHeaderTools mobile={mobile}><div role="group" aria-label="Document workspace controls" className={cn('flex shrink-0 flex-nowrap items-center gap-2 rounded-xl border border-border/60 p-1.5 shadow-sm', mobile ? 'bg-background' : 'bg-muted/30')}>
+        right={<div className={cn('flex min-w-0 items-start gap-2', mobile && 'max-w-full flex-wrap')}>
+          <VitisWorkspaceSelector variant="dkm" mobile={mobile} enabled={vitisDkmReadConfigured()} />
+          <DkmHeaderTools mobile={mobile}><div role="group" aria-label="Document workspace controls" className={cn('flex shrink-0 flex-nowrap items-center gap-2 rounded-xl border border-border/60 p-1.5 shadow-sm', mobile ? 'bg-background' : 'bg-muted/30')}>
           <button type="button" className={cn(HEADER_CONTROL, showKpi && HEADER_ACTIVE)} aria-pressed={showKpi}
             aria-label={showKpi ? 'Hide KPI cards' : 'Show KPI cards'} onClick={() => setShowKpi(v => !v)}>
             <LayoutGrid className="size-5" aria-hidden="true" />
@@ -181,9 +170,8 @@ export function VitisDocumentKnowledgePage() {
           <button type="button" className={HEADER_CONTROL} disabled aria-label="Export library unavailable" title="Export library is not connected in Vitis">
             <ArrowDownToLine className="size-5" aria-hidden="true" />
           </button>
-        </div></DkmHeaderTools>}
+        </div></DkmHeaderTools></div>}
       />
-      {vitisDkmReadConfigured() && <VitisWorkspaceSelector />}
       {showKpi && <div role={mobile ? 'region' : undefined} aria-label={mobile ? 'Knowledge KPI cards' : undefined}
         className={cn('min-w-0', mobile
           ? 'flex w-full max-w-full snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-1'
@@ -208,8 +196,9 @@ export function VitisDocumentKnowledgePage() {
                 <span className="flex min-w-0 items-center gap-2"><Icon className="size-3.5 shrink-0" aria-hidden="true" />
                   <span className="truncate" title={index === 0 && total ? 'Selected workspace' : empty}>{index === 0 && total ? 'Selected workspace' : empty}</span>
                 </span>
-                {index !== 0 || total === null ? <span className="shrink-0 text-[10px]" title="No live data for this metric">Not connected</span>
-                  : <span className="shrink-0 font-semibold" aria-hidden="true">{total ? '—' : '0%'}</span>}
+                <span className="shrink-0 font-semibold text-emerald-600 dark:text-emerald-400">
+                  {index === 0 && total ? '—' : index === 0 || index === 3 ? '0%' : '0'}
+                </span>
               </div>
             </Card>
           </button>
@@ -217,7 +206,7 @@ export function VitisDocumentKnowledgePage() {
       </div>}
       </div>
       <div ref={layoutRef} className={cn('relative min-w-0',
-        mobile ? 'flex flex-col gap-2' : showNav && workspaceOuterGridClass(sidebarFixed, collapsed, navWidthVariant))}>
+        mobile && 'flex flex-col gap-2')}>
         {showNav && mobile && (
           <button type="button" aria-haspopup="dialog" aria-expanded={mobileNavOpen}
             onClick={() => setMobileNavOpen(true)}
@@ -230,11 +219,7 @@ export function VitisDocumentKnowledgePage() {
         {showNav && mobile && mobileNavOpen && <MobileDkmNavigation panel={panel}
           onClose={() => setMobileNavOpen(false)} onSelect={next => { setPanel(next); setMobileNavOpen(false) }} />}
         {showNav && !mobile && <aside className={workspaceAsideClass(navDocked, collapsed, navWidthVariant)}>
-        <nav ref={navRef} aria-label="Document workspace navigation"
-          style={workspaceMainPanelViewportHeightStyle(mobile || navDocked ? null : navHeight)}
-          className={cn(workspaceNavInnerClass(navDocked, sidebarFixed, collapsed), 'min-w-0 rounded-2xl xl:rounded-r-2xl',
-            !mobile && !navDocked && 'h-full overflow-hidden',
-            mobile && collapsed && 'w-full flex-row items-start gap-2')}>
+        <nav aria-label="Document workspace navigation" className={cn(workspaceNavInnerClass(navDocked, false, collapsed), 'min-w-0 rounded-2xl xl:rounded-r-2xl')}>
           <div className={cn('flex shrink-0 items-center', !mobile || !collapsed ? 'mb-3' : undefined, collapsed ? 'justify-center' : 'justify-between')}>
             {!collapsed && <span className="px-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Enterprise Navigation</span>}
             <Button type="button" size="icon" variant="ghost" className={cn('shrink-0 rounded-xl border border-border/70 bg-background/75 shadow-sm', collapsed ? 'size-8 rounded-full' : 'size-9')}
@@ -521,8 +506,6 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
   const [state, setState] = useState<{ request: string; data?: DocumentListResponse; error?: string }>()
   const [view, setView] = useState<View>('table')
   const [query, setQuery] = useState('')
-  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)
-  const [showMetadataFilters, setShowMetadataFilters] = useState(false)
   const mobile = useMobileLayout()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedRows, setSelectedRows] = useState<string[]>([])
@@ -555,9 +538,11 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
   const documents = useMemo(() => data?.items ?? [], [data])
   const visible = useMemo(() => {
     const term = query.trim().toLocaleLowerCase()
-    return documents.filter(doc => (!term || doc.title.toLocaleLowerCase().includes(term)) &&
-      FILTERS.every(({ key }) => !filters[key] || doc[key] === filters[key]))
-  }, [documents, query, filters])
+    if (!term) return documents
+    return documents.filter(doc => [
+      doc.title, doc.summary, doc.document_type_code, doc.category_code, doc.status_code, ...(doc.tags ?? []),
+    ].some(value => typeof value === 'string' && value.toLocaleLowerCase().includes(term)))
+  }, [documents, query])
   const selected = visible.find(doc => doc.id === selectedId)
   const items = visible.map(doc => {
     const safeDoc = { ...doc, tags: doc.tags ?? [], context_links: doc.context_links ?? [], access_scope_codes: doc.access_scope_codes ?? [] }
@@ -572,12 +557,12 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
   const selection = selectionMode ? { selectedIds: selectedRows, onToggleRowSelection: toggleRow, onToggleAllVisible: toggleVisible } : undefined
   const selectedCount = visible.filter(doc => selectedRows.includes(doc.id)).length
   const tableMode = view === 'table' || view === 'split'
-  const activeFilterCount = Object.values(filters).filter(Boolean).length
+  const shownColumnCount = REPOSITORY_COLUMN_CHOICES.length - hiddenColumns.length
 
   return (
     <>
       {showFilters && <SearchFilters label="Search and filters" mobile={mobile}>
-        <SearchField label="Search this page" placeholder="Search documents in the repository" disabled={!data} value={query} mobile={mobile}
+        <SearchField label="Search documents on this page" disabled={!data} value={query} mobile={mobile}
           onChange={value => { setQuery(value); clearSelection() }} />
         <MobileRepositoryActions collapsed={mobile && !canLoad}>
         <div className={cn('relative w-full pt-3', mobile && 'pt-2')}>
@@ -604,35 +589,9 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
             </div>
             <div className={cn('flex shrink-0 items-center gap-2',
               mobile ? 'min-h-10 flex-wrap [&>div:first-child]:h-auto' : 'h-10 lg:justify-end')}>
-              <RepositoryViewModeSwitch value={view === 'table' ? null : view} labels={VIEW_LABELS} onChange={changeView} />
-              <button type="button" aria-label="Table view" title="Table view" aria-pressed={view === 'table'} onClick={() => changeView('table')}
-                className={cn('inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-background/80 shadow-sm',
-                  view === 'table' ? 'text-foreground ring-1 ring-border/50' : 'text-muted-foreground hover:bg-muted')}>
-                <Table2 className="size-4" aria-hidden="true" />
-              </button>
-              <Button variant="outline" size="icon" aria-label="Refresh documents" disabled={!canLoad} onClick={refresher}><RefreshCw className="size-4" /></Button>
-              {data && <Button type="button" variant="outline" size="icon"
-                aria-label={`Metadata filters${activeFilterCount ? ` (${activeFilterCount} active)` : ''}`}
-                title="Metadata filters" aria-expanded={showMetadataFilters}
-                aria-controls={showMetadataFilters ? 'dkm-metadata-filters' : undefined}
-                onClick={() => setShowMetadataFilters(value => !value)}>
-                <Filter className="size-4" aria-hidden="true" />
-                {activeFilterCount > 0 && <span className="text-[10px]" aria-hidden="true">{activeFilterCount}</span>}
-              </Button>}
+              <RepositoryViewModeSwitch value={view === 'table' ? null : view} labels={VIEW_LABELS} onChange={next => changeView(next === view ? 'table' : next)} />
             </div>
           </div>
-          {data && showMetadataFilters && <div id="dkm-metadata-filters" className="mt-3 flex flex-wrap items-center gap-2 sm:gap-3">
-            {FILTERS.map(({ key, label }) => (
-              <Select key={key} aria-label={label} disabled={!data} value={filters[key]} className="h-10 min-w-[124px] text-sm"
-                onChange={event => { setFilters(current => ({ ...current, [key]: event.target.value })); clearSelection() }}>
-                <option value="">All {label.toLowerCase()}</option>
-                {[...new Set([...documents.map(doc => doc[key]), filters[key]])].filter(Boolean).sort().map(code => <option key={code} value={code}>{humanizeCode(code)}</option>)}
-              </Select>
-            ))}
-            {(query || Object.values(filters).some(Boolean)) && <Button variant="ghost" size="sm"
-              onClick={() => { setFilters(EMPTY_FILTERS); setQuery(''); clearSelection() }}>Clear filters</Button>}
-            {data && <span className="text-xs text-muted-foreground">Filters apply to this page.</span>}
-          </div>}
         </div>
         </MobileRepositoryActions>
       </SearchFilters>}
@@ -640,17 +599,23 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
         icon={<FileStack className="size-5" />}
         description="Structured repository view with sorting, grouping, bulk actions, and quick preview context."
         right={<div role="group" aria-label="Repository display options" className={cn('flex min-w-0 flex-wrap items-center gap-3', !mobile && 'lg:flex-nowrap lg:justify-end')}>
-          {(!mobile || data) && <DkmHeaderTools mobile={mobile} label="Repository view and selection options" align="start">
+          <DkmHeaderTools mobile={mobile} label="Repository view and selection options" align="start">
           <div className={mobile ? 'flex w-max max-w-[calc(100vw-48px)] flex-wrap items-center gap-2 rounded-xl border border-border bg-background p-2 shadow-xl [&>button[role=switch]]:min-h-[44px]' : 'contents'}>
           <EnterpriseGroupByControl options={GROUP_OPTIONS} disabled={!data}
             value={view === 'explorer' && groupByType ? 'type' : null}
             onChange={value => { setGroupByType(value === 'type'); if (value === 'type' && view !== 'explorer') changeView('explorer') }} />
           {data && <EnterpriseSelectionToggle checked={selectionMode} onChange={checked => { setSelectionMode(checked); setSelectedRows([]) }} />}
-          {data && tableMode && <EnterpriseColumnVisibilityControl columns={REPOSITORY_COLUMN_CHOICES}
-            hidden={new Set(hiddenColumns)} visibleCount={REPOSITORY_COLUMN_CHOICES.length + 1 - hiddenColumns.length}
-            onShowAll={() => setHiddenColumns([])} onToggle={key => setHiddenColumns(previous =>
-              previous.includes(key) ? previous.filter(column => column !== key) : [...previous, key])} />}
-          </div></DkmHeaderTools>}
+          {tableMode && <EnterpriseColumnVisibilityControl columns={REPOSITORY_COLUMN_CHOICES}
+            hidden={new Set(hiddenColumns)} visibleCount={shownColumnCount}
+            canEnable={() => shownColumnCount < REPOSITORY_COLUMN_LIMIT}
+            limitReachedMessage="Maximum 7 columns shown at once. Hide one to make room."
+            onShowAll={() => setHiddenColumns(DEFAULT_HIDDEN_REPOSITORY_COLUMNS)} showAllLabel="Reset to default columns"
+            onToggle={key => setHiddenColumns(previous => {
+              const count = REPOSITORY_COLUMN_CHOICES.length - previous.length
+              if (previous.includes(key)) return count < REPOSITORY_COLUMN_LIMIT ? previous.filter(column => column !== key) : previous
+              return count > 1 ? [...previous, key] : previous
+            })} />}
+          </div></DkmHeaderTools>
           {!mobile && <DocumentRepositoryPaginationControls page={page} pageSize={pageSize} totalCount={data?.total ?? 0}
             unavailable={!data} unavailableLabel="Showing 0-0 of 0" onPageChange={next => { clearSelection(); setPage(next) }}
             onPageSizeChange={size => { clearSelection(); setPage(1); setPageSize(size) }} />}
@@ -658,12 +623,12 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
             onPageChange={next => { clearSelection(); setPage(next) }}
             onPageSizeChange={size => { clearSelection(); setPage(1); setPageSize(size) }} />}
         </div>}>
-      {!configured ? <RepositoryUnavailable reason="Repository service is not configured." mobile={mobile} />
+      {!configured ? <RepositoryUnavailable reason="Repository service is not configured." mobile={mobile} hiddenColumns={hiddenColumns} />
         : tenantLoading ? <RepositoryState icon={<RefreshCw className="size-6 animate-spin" />} title="Loading workspace" description="Checking the active workspace." />
         : !workspaceId ? <RepositoryState icon={<FolderOpen className="size-6" />} title="Select one workspace"
           description="Use the workspace selector above. The repository does not combine documents across workspaces." />
-        : error ? <RepositoryUnavailable reason={`Repository unavailable (uploads disabled): ${error}`} retry={refresher} mobile={mobile} />
-        : !data ? <RepositoryState icon={<RefreshCw className="size-6 animate-spin" />} title="Loading documents" description="Reading the selected workspace repository." />
+        : error ? <RepositoryUnavailable reason="Unable to load repository documents." retry={refresher} mobile={mobile} hiddenColumns={hiddenColumns} />
+        : !data ? <div className="overflow-x-auto"><DocumentRepositoryTableView key={hiddenColumns.join(":")} items={[]} hiddenColumnKeys={hiddenColumns} loading /></div>
         : <>
           <div className="flex min-h-12 flex-wrap items-center gap-2 border-b border-border/60 px-4 py-2 text-sm">
             <nav aria-label="Repository location" className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-muted-foreground">
@@ -684,7 +649,7 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
             <span>Bulk actions are not connected.</span>
           </div>}
           <div className="min-w-0 flex-1 overflow-auto">
-            {visible.length === 0 ? <RepositoryState icon={<FileText className="size-6" />}
+            {visible.length === 0 && !tableMode ? <RepositoryState icon={<FileText className="size-6" />}
               title={documents.length ? 'No matching documents' : 'No documents on this page'}
               description={documents.length ? 'Change or clear the filters to see the documents on this page.' : 'The repository returned no documents for this page.'} />
               : view === 'folders' ? <div className={cn('grid grid-cols-1 gap-3 p-4', !mobile && 'sm:grid-cols-2 xl:grid-cols-3')}>
@@ -704,7 +669,7 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
               : <div className={cn(view === 'split' && cn('grid min-w-0 gap-2', mobile ? 'grid-cols-[minmax(0,1fr)]' : 'xl:grid-cols-[minmax(0,1fr)_280px]'))}>
                 <div className="min-w-0 overflow-x-auto"><DocumentRepositoryTableView key={hiddenColumns.join(":")} items={items} kbProgressUnavailable
                   hiddenColumnKeys={hiddenColumns} selection={selection}
-                  onDocumentClick={item => setSelectedId(item.id)} emptyMessage="No documents match these column filters." /></div>
+                  onDocumentClick={item => setSelectedId(item.id)} emptyMessage={query.trim() ? "No documents match search." : "No documents yet."} /></div>
                 {view === 'split' && <aside aria-label="Document details" className={cn('min-w-0 border-t border-border/70 p-4', !mobile && 'xl:border-l xl:border-t-0')}>{selected
                   ? <DocumentProperties doc={selected} />
                   : <p className="text-sm text-muted-foreground">Select a document to inspect its metadata.</p>}</aside>}
@@ -782,7 +747,9 @@ function EmptyDropArea({ title, description, repository = false, compact = false
   )
 }
 
-function RepositoryUnavailable({ reason, retry, mobile }: { reason: string; retry?: () => void; mobile: boolean }) {
+function RepositoryUnavailable({ reason, retry, mobile, hiddenColumns }: {
+  reason: string; retry?: () => void; mobile: boolean; hiddenColumns: RepositoryColumnChoice[]
+}) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <DkmWarning action={retry ? <Button type="button" variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={retry}>Try again</Button> : undefined}>
@@ -793,9 +760,12 @@ function RepositoryUnavailable({ reason, retry, mobile }: { reason: string; retr
           <Home className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Home
         </span>
       </nav>
-      <EmptyDropArea repository={!mobile} compact={mobile}
-        title="Drag and drop files or folders anywhere in this panel to upload"
-        description="Dropped folders keep their name and contents · Or drop onto a folder · Or use Upload document repository above" />
+      <div className="shrink-0 overflow-x-auto rounded-lg border border-border/50">
+        <DocumentRepositoryTableView key={hiddenColumns.join(":")} items={[]} hiddenColumnKeys={hiddenColumns}
+          emptyMessage="No documents to display." />
+      </div>
+      <EmptyDropArea compact={mobile} title="No documents available"
+        description="Uploads are unavailable while the repository is disconnected." />
     </div>
   )
 }
@@ -990,7 +960,7 @@ function MetadataDrawer({ doc, close }: { doc: DocumentResponse; close: () => vo
       }
     }}
     className={cn('fixed right-0 top-0 z-[1100] flex max-w-[92vw] flex-col border-l border-border bg-background/95 text-foreground shadow-2xl backdrop-blur-xl outline-none transition-transform duration-300 motion-reduce:transition-none',
-      mobile ? 'h-dvh w-[92vw]' : 'h-[var(--app-vh,100vh)] w-[460px]', visible ? 'translate-x-0' : 'translate-x-full')}
+      mobile ? 'h-dvh w-[92vw]' : 'h-screen w-[460px]', visible ? 'translate-x-0' : 'translate-x-full')}
   >
     <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-5 py-4 backdrop-blur-sm">
       <div className="min-w-0">
@@ -1002,7 +972,7 @@ function MetadataDrawer({ doc, close }: { doc: DocumentResponse; close: () => vo
     <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 scrollbar-hide">
       <div className="space-y-2">
         <h3 className="break-words text-lg font-semibold">{doc.title}</h3>
-        <p className="break-words text-xs text-muted-foreground">{item.category} · {item.project === UNIDENTIFIED_PROJECT_LABEL ? '—' : item.project} · Version {item.version} · {item.status}</p>
+        <p className="break-words text-xs text-muted-foreground">{item.category} · {!item.project || item.project === '—' || item.project === UNIDENTIFIED_PROJECT_LABEL ? 'Unassigned project' : item.project} · Version {item.version} · {item.status}</p>
       </div>
       <div ref={tabRef} role="tablist" aria-label="Document detail sections"
         className="relative grid min-h-[66px] grid-cols-3 gap-1.5 overflow-hidden rounded-2xl border border-slate-300/70 bg-[linear-gradient(145deg,rgba(255,255,255,0.95),rgba(241,246,252,0.88))] p-1.5 shadow-[0_16px_36px_-24px_rgba(15,23,42,0.72)] ring-1 ring-white/55 backdrop-blur-sm dark:border-slate-700/70 dark:bg-[linear-gradient(145deg,rgba(20,27,36,0.96),rgba(29,38,50,0.92))] dark:ring-white/10"
@@ -1041,9 +1011,9 @@ function MetadataDrawer({ doc, close }: { doc: DocumentResponse; close: () => vo
           <MetadataSection title="Document information">
             <MetadataRows rows={[
               ['Category', item.category],
-              ['Linked project', item.project === UNIDENTIFIED_PROJECT_LABEL ? '—' : item.project],
+              ['Linked project', !item.project || item.project === '—' || item.project === UNIDENTIFIED_PROJECT_LABEL ? 'Unassigned project' : item.project],
               ['Linked task', item.linkedTask === '-' ? '—' : item.linkedTask],
-              ['Owner', item.owner === 'system' ? '—' : item.owner],
+              ['Owner', !item.owner || item.owner === 'system' ? '—' : item.owner],
               ['Version', item.version],
             ]} />
           </MetadataSection>

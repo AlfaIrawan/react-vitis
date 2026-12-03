@@ -1,15 +1,23 @@
 import { useEffect, useState } from 'react'
+import { Layers3 } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { ensureFreshSession, getSession } from '@/auth/authService'
 import { useVitisWorkspace } from '@/auth/vitisWorkspace'
 import { authenticatedResourceFetch } from '@/lib/api/authenticatedResourceFetch'
 
-export function VitisWorkspaceSelector() {
+export function VitisWorkspaceSelector({ variant = 'default', mobile = false, enabled = true }: {
+  variant?: 'default' | 'dkm'
+  mobile?: boolean
+  enabled?: boolean
+} = {}) {
   const { workspaceId, workspaceIds, select, setMemberships } = useVitisWorkspace()
   const subject = getSession()?.user.id ?? ''
   const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(enabled)
+  const verifiedWorkspaceIds = useVitisWorkspace(state => state.subjectId === subject ? state.workspaceIds : null)
   const [reload, setReload] = useState(0)
   useEffect(() => {
+    if (!enabled) return
     let cancelled = false
     const load = async () => {
       setLoading(true); setError('')
@@ -26,12 +34,33 @@ export function VitisWorkspaceSelector() {
         const ids = [...new Set(body.items.filter(item => item.app_id === appId && item.subject_id === subject && item.status_code === 'active').map(item => item.workspace_id))]
         if (!cancelled && getSession()?.user.id === subject) setMemberships(subject, ids)
       } catch (err) {
-        if (!cancelled) { setMemberships(subject, []); setError(err instanceof Error ? err.message : 'Unable to verify workspace access.') }
+        if (!cancelled && getSession()?.user.id === subject) { setMemberships(subject, []); setError(err instanceof Error ? err.message : 'Unable to verify workspace access.') }
       } finally { if (!cancelled) setLoading(false) }
     }
     void load()
     return () => { cancelled = true }
-  }, [subject, reload, setMemberships])
+  }, [subject, reload, setMemberships, enabled])
+  if (variant === 'dkm') {
+    const available = enabled && !loading && !error && (verifiedWorkspaceIds?.length ?? 0) > 0
+    return <div className="min-w-0">
+      <label className={cn('inline-flex max-w-full items-center gap-2 rounded-xl border border-border/60 bg-background/80 px-3 shadow-sm',
+        mobile ? 'min-h-[44px]' : 'min-h-10')}>
+        <Layers3 className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="sr-only">Workspace</span>
+        <select className={cn('min-w-0 max-w-[185px] bg-transparent text-xs font-medium disabled:opacity-60', mobile && 'min-h-[44px]')}
+          aria-label="Workspace" disabled={!available}
+          value={available && verifiedWorkspaceIds?.includes(workspaceId) ? workspaceId : ''}
+          onChange={event => select(event.target.value)}>
+          <option value="">{loading ? 'Loading workspaces…' : available ? 'Select workspace' : 'Workspace unavailable'}</option>
+          {available && verifiedWorkspaceIds?.map(id => <option key={id} value={id}>{id}</option>)}
+        </select>
+      </label>
+      {enabled && error && <p className="mt-1 max-w-[210px] text-xs text-muted-foreground" role="status">
+        Workspace access could not be verified.{' '}
+        <button type="button" className="text-primary underline" onClick={() => setReload(value => value + 1)}>Retry</button>
+      </p>}
+    </div>
+  }
   return <section className="space-y-2 rounded-lg border border-border bg-card p-3 text-sm">
     <label className="block">Authorized workspace
       <select aria-label="Authorized workspace" className="mt-1 w-full rounded border border-border bg-background px-3 py-2" value={workspaceId} disabled={loading} onChange={event => select(event.target.value)}>
