@@ -21,6 +21,11 @@ const WorkflowDesignerOrchestrationPage = lazyWithReload<object>(async () => {
   return { default: module.WorkflowDesignerOrchestrationPage }
 })
 
+const VitisDocumentKnowledgePage = lazyWithReload<object>(async () => {
+  const module = await import('@/modules/document-knowledge-management/pages/VitisDocumentKnowledgePage')
+  return { default: module.VitisDocumentKnowledgePage }
+})
+
 function RedirectToProjectHome() {
   const { id, projectId } = useParams<{ id?: string; projectId?: string }>()
   const pid = projectId ?? id
@@ -31,6 +36,7 @@ export function renderVitisShellRoutes() {
   return (
     <>
       <Route path="/" element={<DashboardPage />} />
+      <Route path="/document-knowledge-management" element={<VitisDocumentKnowledgePage />} />
 
       {module1Routes
         .filter(

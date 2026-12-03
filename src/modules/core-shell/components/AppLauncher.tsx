@@ -1,7 +1,7 @@
 import { canAdministerInternalApp, useInternalAccessRoles } from '@/auth/internalAccessRoles'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useState } from 'react'
-import { Activity, FolderOpen, Grid3x3, LayoutDashboard, Plug, Settings, Workflow } from 'lucide-react'
+import { Activity, BookOpenText, FolderOpen, Grid3x3, LayoutDashboard, Plug, Settings, Workflow } from 'lucide-react'
 import { useMobileLayout } from '@/hooks/useMobileLayout'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -14,6 +14,7 @@ const defaultItems = [
   { icon: Plug, label: 'Integration Catalog', description: 'Browse workspace connectors', path: '/integrations' },
   { icon: Workflow, label: 'Workflow Designer', description: 'Design and organize process flows', path: '/workflows' },
   { icon: Activity, label: 'Process Monitor', description: 'Review workspace execution records', path: '/monitor' },
+  { icon: BookOpenText, label: 'Document & Knowledge Management', description: 'Documents, templates, and knowledge assets', path: '/document-knowledge-management' },
   { icon: Settings, label: 'Settings', description: 'Manage your Vitis preferences', path: '/settings' },
 ]
 
