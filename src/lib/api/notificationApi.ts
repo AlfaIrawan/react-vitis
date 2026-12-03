@@ -1,14 +1,14 @@
 import { authenticatedResourceFetch } from './authenticatedResourceFetch'
 /**
  * Notification service API client.
- * Integrates with python-notification-service-fastapi (e.g. http://localhost:8700).
+ * Uses the configured Notification Service or the same-origin Laurus gateway.
  * Set VITE_NOTIFICATION_API_URL in .env to point to your notification service.
  * All list/count/read endpoints require app_id and user_id (query params).
  */
 
 import { getSession } from '@/auth/authService'
 
-const BASE_URL = import.meta.env.VITE_NOTIFICATION_API_URL ?? 'http://localhost:8700'
+const BASE_URL = (import.meta.env.VITE_NOTIFICATION_API_URL?.trim() || '/api/notification-service').replace(/\/$/, '')
 
 /** App GUID for Vitis (isolated from AI Lifecycle apps). */
 export const VITIS_APP_ID = '00000000-0000-0000-0000-0000000000a1'
