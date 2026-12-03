@@ -12,7 +12,7 @@ import { VitisWorkspaceSelector } from '@/modules/projects/components/VitisWorks
 import { Card } from '@/components/ui/card'
 import {
   computeWorkspaceMainPanelViewportHeightPx,
-  workspaceAsideClass, workspaceDockedContentInsetClass, workspaceMainColumnClass, workspaceMainPanelViewportHeightStyle,
+  workspaceDockedContentInsetClass, workspaceMainColumnClass, workspaceMainPanelViewportHeightStyle,
   workspaceNavInnerClass, workspaceNavMenuScrollClass,
 } from '@/lib/workspaceNavLayout'
 import {
@@ -87,7 +87,7 @@ const HEADER_ACTIVE = 'bg-background text-foreground shadow-sm ring-1 ring-borde
 export function VitisDocumentKnowledgePage() {
   const workspaceId = useVitisWorkspace(state => state.subjectId === getSession()?.user.id && state.workspaceIds.includes(state.workspaceId) ? state.workspaceId : '')
   const loading = false
-  const displayName = null
+  const [displayName, setDisplayName] = useState<string | null>(null)
   const [panel, setPanel] = useState<Panel>('repository')
   const mobile = useMobileLayout()
   const [navOverride, setNavOverride] = useState<boolean | null>(null)
@@ -152,7 +152,7 @@ export function VitisDocumentKnowledgePage() {
       <PageHeader className={mobile ? 'items-center gap-2' : 'flex-wrap'} title="Document & Knowledge Management"
         description={mobile ? undefined : 'Organize documents, templates, knowledge assets, and reusable content linked to projects and work execution'}
         right={<div className={cn('flex min-w-0 items-start gap-2', mobile && 'max-w-full flex-wrap')}>
-          <VitisWorkspaceSelector variant="dkm" mobile={mobile} enabled={vitisDkmReadConfigured()} />
+          <VitisWorkspaceSelector variant="dkm" mobile={mobile} enabled={vitisDkmReadConfigured()} onWorkspaceNameChange={setDisplayName} />
           <DkmHeaderTools mobile={mobile}><div role="group" aria-label="Document workspace controls" className={cn('flex shrink-0 flex-nowrap items-center gap-2 rounded-xl border border-border/60 p-1.5 shadow-sm', mobile ? 'bg-background' : 'bg-muted/30')}>
           <button type="button" className={cn(HEADER_CONTROL, showKpi && HEADER_ACTIVE)} aria-pressed={showKpi}
             aria-label={showKpi ? 'Hide KPI cards' : 'Show KPI cards'} onClick={() => setShowKpi(v => !v)}>
@@ -218,8 +218,10 @@ export function VitisDocumentKnowledgePage() {
         )}
         {showNav && mobile && mobileNavOpen && <MobileDkmNavigation panel={panel}
           onClose={() => setMobileNavOpen(false)} onSelect={next => { setPanel(next); setMobileNavOpen(false) }} />}
-        {showNav && !mobile && <aside className={workspaceAsideClass(navDocked, collapsed, navWidthVariant)}>
-        <nav aria-label="Document workspace navigation" className={cn(workspaceNavInnerClass(navDocked, false, collapsed), 'min-w-0 rounded-2xl xl:rounded-r-2xl')}>
+        {showNav && !mobile && createPortal(
+        <aside data-dkm-desktop-rail className={cn('fixed bottom-0 left-0 top-12 z-30 flex min-h-0 flex-col pr-1',
+          collapsed ? 'w-[56px]' : 'w-[260px]')}>
+        <nav aria-label="Document workspace navigation" className={cn(workspaceNavInnerClass(true, false, collapsed), 'h-full max-h-full min-w-0 rounded-l-none rounded-r-2xl')}>
           <div className={cn('flex shrink-0 items-center', !mobile || !collapsed ? 'mb-3' : undefined, collapsed ? 'justify-center' : 'justify-between')}>
             {!collapsed && <span className="px-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Enterprise Navigation</span>}
             <Button type="button" size="icon" variant="ghost" className={cn('shrink-0 rounded-xl border border-border/70 bg-background/75 shadow-sm', collapsed ? 'size-8 rounded-full' : 'size-9')}
@@ -231,7 +233,7 @@ export function VitisDocumentKnowledgePage() {
             <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-sky-100/80">Knowledge Workspace</div>
             <div className="mt-1.5 text-sm font-semibold leading-snug">Governed library, KB context, and delivery traceability</div>
           </div>}
-          <div className={mobile && collapsed ? 'min-w-0 flex-1 p-1' : workspaceNavMenuScrollClass()}>
+          <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-1.5', collapsed && workspaceNavMenuScrollClass())}>
             {collapsed ? <EnterpriseNavIconRail<Panel> items={[...NAV]} activeId={panel} onSelect={setPanel}
               className={mobile ? 'flex-row flex-wrap overflow-visible' : undefined} /> : (
               <div className={ultraItems ? 'space-y-1.5' : compactItems ? 'space-y-2' : 'space-y-4'}>
@@ -244,7 +246,7 @@ export function VitisDocumentKnowledgePage() {
                       className={cn('group relative flex w-full gap-3 overflow-hidden border text-left transition-all duration-200',
                         mobile ? 'items-start rounded-[20px] px-3.5 py-3'
                           : compactItems ? cn('items-center px-3', ultraItems ? 'rounded-[14px] py-1.5' : 'rounded-[18px] py-2.5')
-                            : 'items-start rounded-[20px] px-3.5 py-2.5',
+                            : 'items-start rounded-[20px] px-3 py-2',
                         active ? 'border-slate-300/90 bg-[linear-gradient(145deg,rgba(255,255,255,0.98),rgba(241,245,249,0.92))] shadow-[0_12px_30px_rgba(15,23,42,0.10)] dark:border-slate-700 dark:!bg-none dark:bg-slate-900'
                           : 'border-transparent bg-white/55 hover:border-slate-200/80 hover:bg-white/90 dark:bg-background/55 dark:hover:bg-muted')}>
                       {active && <span className="absolute inset-y-3 left-0 w-1 rounded-r-full bg-gradient-to-b from-sky-500 via-blue-600 to-indigo-600" aria-hidden="true" />}
@@ -276,7 +278,7 @@ export function VitisDocumentKnowledgePage() {
             <div className="mt-3 h-2 rounded-full bg-blue-100 dark:bg-blue-900/50" aria-hidden="true" />
           </div>}
         </nav>
-        </aside>}
+        </aside>, document.body)}
         <main ref={mainRef} className={cn('flex min-h-0 min-w-0 w-full flex-col self-stretch', workspaceMainColumnClass(insetRail, collapsed, navWidthVariant))}>
           {panel === 'repository' ? (
             <Repository key={selectedWorkspace ?? 'no-workspace'} workspaceId={selectedWorkspace} workspaceName={displayName} tenantLoading={loading}
@@ -327,9 +329,13 @@ function DkmHeaderTools({ mobile, children, label = 'Document workspace controls
 function MobileDkmNavigation({ panel, onClose, onSelect }: { panel: Panel; onClose: () => void; onSelect: (id: Panel) => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const node = ref.current
-    node?.showModal()
-    return () => { if (node?.open) node.close() }
+    if (node && !node.open) node.showModal()
+    return () => {
+      if (node?.open) node.close()
+      if (previouslyFocused?.isConnected) previouslyFocused.focus({ preventScroll: true })
+    }
   }, [])
   return <dialog ref={ref} aria-labelledby="dkm-mobile-nav-title"
     className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-[min(21rem,100vw)] max-w-full overflow-y-auto border-l border-border bg-background p-4 text-foreground shadow-xl backdrop:bg-black/40"
