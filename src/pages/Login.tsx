@@ -80,7 +80,14 @@ export function LoginPage() {
   const isFormValid = isEmailValid && !!password && !isSubmitting
 
   return (
-    <AuthLoginLayout footer={<AuthCopyrightNotice />}>
+    <AuthLoginLayout footer={(
+      <>
+        <AuthCopyrightNotice />
+        <span className="vitis-auth-build ml-auto text-xs text-muted-foreground" title={__APP_BUILD_METADATA__.builtAt}>
+          Build Version {__APP_BUILD_METADATA__.label}
+        </span>
+      </>
+    )}>
       <div id="login-card-header" className="space-y-2 text-center">
         <img src="/images/vitis-wordmark.svg"
           alt="Vitis — AI Workflow Automation"

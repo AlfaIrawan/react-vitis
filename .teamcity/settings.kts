@@ -15,6 +15,8 @@ object VitisBuild : BuildType({
     artifactRules = "ci-out/*"
     params {
         param("env.VITIS_BUILD_ID", "%teamcity.build.id%")
+        param("env.APP_BUILD_NUMBER", "%build.number%")
+        param("env.APP_GIT_SHA", "%build.vcs.number%")
         param("env.VITIS_RUN_TYPECHECK", "false")
     }
     vcs {
