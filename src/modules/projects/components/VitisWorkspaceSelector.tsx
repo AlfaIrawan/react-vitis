@@ -86,10 +86,10 @@ export function VitisWorkspaceSelector({ variant = 'default', mobile = false, en
     const available = enabled && !loading && !error && (verifiedWorkspaceIds?.length ?? 0) > 0
     return <div className="min-w-0">
       <label className={cn('inline-flex max-w-full items-center gap-2 rounded-xl border border-border/60 bg-background/80 px-3 shadow-sm',
-        mobile ? 'min-h-[44px]' : 'min-h-10')}>
+        mobile ? 'min-h-[44px] w-full' : 'h-8 min-h-8')}>
         <Layers3 className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="sr-only">Workspace</span>
-        <select className={cn('min-w-0 max-w-[185px] bg-transparent text-xs font-medium disabled:opacity-60', mobile && 'min-h-[44px]')}
+        <select className={cn('min-w-0 max-w-[185px] bg-transparent text-xs font-medium disabled:opacity-60', mobile && 'min-h-[44px] w-full max-w-none')}
           aria-label="Workspace" disabled={!available}
           value={available && verifiedWorkspaceIds?.includes(workspaceId) ? workspaceId : ''}
           onChange={event => select(event.target.value)}>
@@ -97,7 +97,7 @@ export function VitisWorkspaceSelector({ variant = 'default', mobile = false, en
           {available && verifiedWorkspaceIds?.map((id, index) => <option key={id} value={id}>{currentNames?.get(id) ?? `Workspace ${index + 1} (name unavailable)`}</option>)}
         </select>
       </label>
-      {enabled && error && <p className="mt-1 max-w-[210px] text-xs text-muted-foreground" role="status">
+      {enabled && error && <p className={cn('max-w-[210px] truncate text-[10px] text-muted-foreground', mobile ? 'mt-0.5' : 'absolute mt-1 rounded-md border bg-background px-2 py-1 shadow')} role="status" title={error}>
         Workspace access could not be verified.{' '}
         <button type="button" className="text-primary underline" onClick={() => setReload(value => value + 1)}>Retry</button>
       </p>}

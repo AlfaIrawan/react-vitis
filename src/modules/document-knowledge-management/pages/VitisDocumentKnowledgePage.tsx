@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { createPortal } from 'react-dom'
+import { useOutletContext } from 'react-router-dom'
+import type { VitisDkmOutletContext } from '@/modules/core-shell/components/AppLayout'
+import { getFileTypeIcon } from '../fileTypeIcon'
 import {
   ArrowDownToLine, Bot, ChevronLeft, ChevronRight, BrainCircuit, ClipboardList, FileStack, FileText, Filter, FolderOpen, FolderPlus, MoreHorizontal,
   ArrowRightLeft, Eye, FileClock, GitBranch, History, Home, LayoutGrid, LayoutList, Link2, Mic, PanelLeft, Plus, RefreshCw, Search, Signal, Sparkles, StickyNote, Trash2, Upload, X,
@@ -8,7 +11,6 @@ import { useMobileLayout } from '@/hooks/useMobileLayout'
 import { useWorkspaceDrawerFocus } from '../lib/useDkmDrawerFocus'
 import { useVitisWorkspace } from '@/auth/vitisWorkspace'
 import { getSession } from '@/auth/authService'
-import { VitisWorkspaceSelector } from '@/modules/projects/components/VitisWorkspaceSelector'
 import { Card } from '@/components/ui/card'
 import {
   computeWorkspaceMainPanelViewportHeightPx,
@@ -87,11 +89,19 @@ const HEADER_ACTIVE = 'bg-background text-foreground shadow-sm ring-1 ring-borde
 
 export function VitisDocumentKnowledgePage() {
   const workspaceId = useVitisWorkspace(state => state.subjectId === getSession()?.user.id && state.workspaceIds.includes(state.workspaceId) ? state.workspaceId : '')
-  const loading = false
-  const [displayName, setDisplayName] = useState<string | null>(null)
   const subjectId = useVitisWorkspace(state => state.subjectId)
+  const displayName = useOutletContext<VitisDkmOutletContext | undefined>()?.workspaceName ?? null
+  // A new workspace or subject invalidates every in-memory page snapshot and UI selection.
+  return <ScopedVitisDocumentKnowledgePage key={JSON.stringify([subjectId, workspaceId])}
+    workspaceId={workspaceId} subjectId={subjectId} displayName={displayName} />
+}
+
+function ScopedVitisDocumentKnowledgePage({ workspaceId, subjectId, displayName }: {
+  workspaceId: string; subjectId: string; displayName: string | null
+}) {
+  const loading = false
   const [panel, setPanel] = useState<Panel>('repository')
-  const [drill, setDrill] = useState<{ workspace: string; subject: string; type: 'recent' } | null>(null)
+  const [drill, setDrill] = useState<{ workspace: string; subject: string; cutoff: number } | null>(null)
   const choosePanel = (next: Panel) => { setDrill(null); setPanel(next) }
   const mobile = useMobileLayout()
   const [navOverride, setNavOverride] = useState<boolean | null>(null)
@@ -152,16 +162,12 @@ export function VitisDocumentKnowledgePage() {
   const current = NAV.find(item => item.id === panel) ?? NAV[1]
   const selectedWorkspace = workspaceId || null
   const total = repositoryTotal && repositoryTotal.workspace === selectedWorkspace && repositoryTotal.subject === subjectId ? repositoryTotal.total : null
-  useEffect(() => {
-    setPageSnapshot(current => current?.subject === subjectId && current.workspace === selectedWorkspace ? current : null)
-    setRepositoryTotal(current => current?.subject === subjectId && current.workspace === selectedWorkspace ? current : null)
-  }, [subjectId, selectedWorkspace])
   const authorizedPage = pageSnapshot !== null && pageSnapshot.subject === subjectId && pageSnapshot.workspace === selectedWorkspace && vitisDkmReadConfigured()
     ? pageSnapshot.data : null
-  const recentOnly = drill !== null && drill.workspace === selectedWorkspace && drill.subject === subjectId
+  const recentCutoff = drill !== null && drill.workspace === selectedWorkspace && drill.subject === subjectId ? drill.cutoff : null
   const openKpi = (index: number) => {
     choosePanel(KPI_DESTINATION[index])
-    if (index === 5 && selectedWorkspace) setDrill({ workspace: selectedWorkspace, subject: subjectId, type: 'recent' })
+    if (index === 5 && selectedWorkspace) setDrill({ workspace: selectedWorkspace, subject: subjectId, cutoff: Date.now() - RECENT_MS })
   }
   return (
     <div className={cn('min-h-0 pb-0', mobile
@@ -173,9 +179,6 @@ export function VitisDocumentKnowledgePage() {
         {mobile ? <h1 className="min-w-0 truncate text-[15px] font-bold leading-tight" title="Document & Knowledge Management" aria-label="Document & Knowledge Management">Documents &amp; Knowledge</h1>
           : <PageHeader title="Document & Knowledge Management" description="Organize documents, templates, knowledge assets, and reusable content linked to projects and work execution" />}
         <div className={cn('flex min-w-0 items-center gap-2', mobile ? 'contents' : 'shrink-0')}>
-          <div className={cn(mobile && 'col-span-2 row-start-2 min-w-0')}>
-            <VitisWorkspaceSelector variant="dkm" mobile={mobile} enabled={vitisDkmReadConfigured()} onWorkspaceNameChange={setDisplayName} />
-          </div>
           <DkmHeaderTools mobile={mobile}><div role="group" aria-label="Document workspace controls" className={cn('flex shrink-0 flex-nowrap items-center gap-2 rounded-xl border border-border/60 p-1.5 shadow-sm', mobile ? 'bg-background' : 'bg-muted/30')}>
           <button type="button" className={cn(HEADER_CONTROL, showKpi && HEADER_ACTIVE)} aria-pressed={showKpi}
             aria-label={showKpi ? 'Hide KPI cards' : 'Show KPI cards'} onClick={() => setShowKpi(v => !v)}>
@@ -199,13 +202,15 @@ export function VitisDocumentKnowledgePage() {
         className={cn('min-w-0', mobile
           ? 'flex w-full max-w-full snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-1'
           : 'grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-6')}>
-        {KPI.map(({ name, icon: Icon, tone }, index) => (
+        {KPI.map(({ name, icon: Icon, tone, stroke }, index) => (
           <button key={name} type="button" onClick={() => openKpi(index)} className={cn('group text-left', mobile ? 'w-[calc(50%_-_6px)] min-w-[160px] shrink-0 snap-start' : 'min-w-0')}>
             <Card className={cn('relative overflow-hidden rounded-2xl border border-white/40 bg-gradient-to-br p-4 ring-1 ring-black/[0.04] shadow-[0_14px_40px_rgba(15,23,42,0.10)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_56px_rgba(15,23,42,0.14)] dark:!bg-none dark:bg-card', mobile && 'p-3', tone)}>
               <div className="pointer-events-none absolute -bottom-4 -right-3 rounded-full bg-white/60 p-3 opacity-[0.08] transition-transform group-hover:scale-110" aria-hidden="true"><Icon className="size-8" /></div>
               <div className="text-xs text-muted-foreground">{name}</div>
               <div className={cn('mt-1 flex items-center gap-3 text-2xl font-bold leading-none tabular-nums', mobile ? 'h-7' : 'h-10')}>
                 <span>{index === 0 && total !== null ? total.toLocaleString() : '—'}</span>
+                <span aria-label="Trend unavailable" title="No authorized aggregate history is connected"
+                  style={{ borderColor: stroke }} className="ml-auto flex h-6 max-w-[72px] flex-1 items-center justify-center rounded-md border border-dashed bg-background/50 text-[8px] font-medium leading-tight text-muted-foreground">No trend</span>
               </div>
               <div className="mt-2 flex items-center gap-2 text-[11px] text-muted-foreground">
                 <Icon className="size-3.5 shrink-0" aria-hidden="true" />
@@ -293,7 +298,7 @@ export function VitisDocumentKnowledgePage() {
         </aside>, document.body)}
         <main ref={mainRef} className={cn('flex min-h-0 min-w-0 w-full flex-col self-stretch', workspaceMainColumnClass(insetRail, collapsed, navWidthVariant))}>
           {panel === 'repository' ? (
-            <Repository key={JSON.stringify([subjectId, selectedWorkspace])} recentOnly={recentOnly} clearDrill={() => setDrill(null)} workspaceId={selectedWorkspace} workspaceName={displayName} tenantLoading={loading}
+            <Repository key={JSON.stringify([subjectId, selectedWorkspace])} recentCutoff={recentCutoff} clearDrill={() => setDrill(null)} workspaceId={selectedWorkspace} workspaceName={displayName} tenantLoading={loading}
               showFilters={showFilters} reportTotal={reportTotal} reportPage={reportPage} panelRef={panelRef} panelHeight={panelHeight} />
           ) : (
             <>
@@ -508,7 +513,11 @@ function DkmPanel({ id, title, description, icon, headerBadge, right, auditDeskt
   </section>
 }
 
-function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, reportTotal, panelRef, panelHeight, recentOnly, clearDrill, reportPage }: {
+function stringMetadata(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined
+}
+
+function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, reportTotal, panelRef, panelHeight, recentCutoff, clearDrill, reportPage }: {
   workspaceId: string | null
   workspaceName: string | null
   tenantLoading: boolean
@@ -517,7 +526,7 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
   panelHeight: number | null
   reportTotal: (workspace: string, total: number | null) => void
   reportPage: (workspace: string, data: DocumentListResponse | null) => void
-  recentOnly: boolean
+  recentCutoff: number | null
   clearDrill: () => void
 }) {
   const configured = vitisDkmReadConfigured()
@@ -526,13 +535,13 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
   const [pageSize, setPageSize] = useState(10)
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<{ request: string; data?: DocumentListResponse; error?: string }>()
-  const [view, setView] = useState<View>('explorer')
+  const [view, setView] = useState<View>('folders')
   const [query, setQuery] = useState('')
   const mobile = useMobileLayout()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedRows, setSelectedRows] = useState<string[]>([])
   const [selectionMode, setSelectionMode] = useState(false)
-  const [group, setGroup] = useState<GroupMode | null>('type')
+  const [group, setGroup] = useState<GroupMode | null>(null)
   const [folder, setFolder] = useState<string | null>(null)
   const request = `${page}:${pageSize}:${attempt}`
 
@@ -563,13 +572,12 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
   const documents = useMemo(() => data?.items ?? [], [data])
   const visible = useMemo(() => {
     const term = query.trim().toLocaleLowerCase()
-    const cutoff = recentOnly ? Date.now() - RECENT_MS : 0
     return documents.filter(doc =>
       (!folder || doc.folder_id === folder) &&
-      (!recentOnly || Date.parse(doc.updated_date || doc.created_date) >= cutoff) &&
+      (recentCutoff === null || Date.parse(doc.updated_date || doc.created_date) >= recentCutoff) &&
       (!term || [doc.title, doc.summary, doc.document_type_code, doc.category_code, doc.status_code, doc.capability_code,
         ...(doc.tags ?? [])].some(value => typeof value === 'string' && value.toLocaleLowerCase().includes(term))))
-  }, [documents, query, recentOnly, folder])
+  }, [documents, query, recentCutoff, folder])
   const selected = visible.find(doc => doc.id === selectedId)
   const items = visible.map(doc => {
     const safeDoc = { ...doc, tags: doc.tags ?? [], context_links: doc.context_links ?? [], access_scope_codes: doc.access_scope_codes ?? [] }
@@ -595,10 +603,10 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
     const doc = visible.find(value => value.id === item.id)
     const groupLabel = group === 'status' ? item.status : group === 'capability' ? humanizeCode(doc?.capability_code ?? '') || 'No capability'
       : group === 'folder' ? folderLabel(doc?.folder_id) : undefined
-    return { id: item.id, name: item.name, fileName: item.fileName, updatedAt: item.updatedAt, groupLabel }
+    return { id: item.id, name: item.name, fileName: item.fileName, verifiedFileName: stringMetadata(doc?.metadata.original_file_name), owner: stringMetadata(doc?.metadata.owner_name), updatedAt: item.updatedAt, groupLabel }
   })} selectedDocumentId={selectedId} dropTargetFolderId={null} onOpenFolder={noop} onOpenDocument={setSelectedId}
     onFolderContextMenu={noop} onDocumentContextMenu={noop} onFolderDragOver={noop} onFolderDragLeave={noop} onFolderDrop={noop}
-    groupByType={group === 'type'} groupByLabel={group !== null && group !== 'type'} showSelection={selectionMode} {...selection} />
+    groupByType={group === 'type'} groupByLabel={group !== null && group !== 'type'} groupHeading={GROUP_OPTIONS.find(option => option.key === group)?.label} showSelection={selectionMode} {...selection} />
 
   return (
     <>
@@ -670,7 +678,7 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
             <span className="ml-auto text-xs text-muted-foreground">Read-only · Metadata</span>
           </div>
           <RepositoryFolderStrip folders={folders} active={folder} label={folderLabel} onSelect={value => { clearSelection(); setFolder(value) }} />
-          {recentOnly && <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-4 py-2 text-xs">
+          {recentCutoff !== null && <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-4 py-2 text-xs">
             <Badge variant="outline">Updated in the last 7 days · current page only</Badge>
             <Button type="button" variant="ghost" size="sm" onClick={() => { clearSelection(); clearDrill() }}>Clear recent filter</Button>
           </div>}
@@ -694,8 +702,11 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
                   {selectionMode && <input type="checkbox" aria-label={`Select ${doc.title}`} checked={selectedRows.includes(doc.id)}
                     className="mt-0.5" onChange={() => toggleRow(doc.id)} />}
                   <button type="button" onClick={() => setSelectedId(doc.id)} className="min-w-0 flex-1 text-left">
-                    <FileText className="mb-3 size-5 text-sky-600" aria-hidden="true" /><span className="block break-words text-sm font-semibold">{doc.title}</span>
+                    <img src={getFileTypeIcon(stringMetadata(doc.metadata.original_file_name) ?? '')} alt="" className="mb-3 size-5 object-contain" />
+                    <span className="block break-words text-sm font-semibold">{doc.title}</span>
                     <span className="mt-1 block text-xs text-muted-foreground">{humanizeCode(doc.category_code)} · {humanizeCode(doc.status_code)}</span>
+                    <span className="mt-1 block truncate text-xs text-muted-foreground">Owner: {stringMetadata(doc.metadata.owner_name) ?? 'Unavailable'}</span>
+                    <span className="mt-1 inline-flex rounded-full border border-border/70 px-2 py-0.5 text-[10px] text-muted-foreground">KB progress unavailable</span>
                   </button>
                 </div>)}
               </div> : view === 'explorer' ? explorer : <div className={cn('grid min-w-0 gap-2', mobile ? 'grid-cols-[minmax(0,1fr)]' : 'xl:grid-cols-[minmax(0,1fr)_280px]')}>

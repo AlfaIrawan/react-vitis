@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Outlet } from 'react-router-dom'
+import { Outlet, useMatch } from 'react-router-dom'
 import { ListTodo, Palette, X } from 'lucide-react'
 import { AppErrorBoundary } from '@/components/AppErrorBoundary'
 import { Button } from '@/components/ui/button'
@@ -11,8 +11,28 @@ import { normalizeAccent } from '@/lib/vitisThemes'
 import { cn } from '@/lib/utils'
 import { TodoListPanel } from './TodoListPanel'
 import { Topbar } from './Topbar'
+import { useVitisWorkspace } from '@/auth/vitisWorkspace'
+import { getSession } from '@/auth/authService'
+import { useMobileLayout } from '@/hooks/useMobileLayout'
+import { VitisWorkspaceSelector } from '@/modules/projects/components/VitisWorkspaceSelector'
+import { vitisDkmReadConfigured } from '@/modules/document-knowledge-management/lib/vitisDocumentBrowse'
+
+export type VitisDkmOutletContext = { workspaceName: string | null }
 
 export function AppLayout() {
+  const isDkm = Boolean(useMatch({ path: '/document-knowledge-management', end: true }))
+  const mobile = useMobileLayout()
+  const workspaceId = useVitisWorkspace(state => state.workspaceId)
+  const subjectId = getSession()?.user.id ?? ''
+  const [workspaceDisplay, setWorkspaceDisplay] = useState<{ workspaceId: string; subjectId: string; name: string } | null>(null)
+  const onWorkspaceNameChange = useCallback((name: string | null) => {
+    const scope = useVitisWorkspace.getState()
+    const activeSubject = getSession()?.user.id
+    setWorkspaceDisplay(name && activeSubject && scope.subjectId === activeSubject && scope.workspaceIds.includes(scope.workspaceId)
+      ? { workspaceId: scope.workspaceId, subjectId: activeSubject, name } : null)
+  }, [])
+  const activeWorkspaceName = isDkm && vitisDkmReadConfigured() && workspaceDisplay !== null && workspaceDisplay.subjectId === subjectId &&
+    workspaceDisplay.workspaceId === workspaceId ? workspaceDisplay.name : null
   const { panel: settingsPanel, closePanel, openThemePanel, openTodoPanel } = useSettingsPanelStore()
   const { theme } = useThemeStore()
   const accent = usePreferencesStore((state) => state.preferences.accentColor)
@@ -42,13 +62,15 @@ export function AppLayout() {
 
   return (
     <div className="app-shell relative flex h-[var(--app-vh,100dvh)] min-h-0 w-full min-w-0 flex-col pt-12">
-      <Topbar onToggleThemeSettings={toggleTheme} onToggleTodoPanel={toggleTodo} />
+      <Topbar onToggleThemeSettings={toggleTheme} onToggleTodoPanel={toggleTodo}
+        workspaceSwitcher={isDkm ? <VitisWorkspaceSelector key={subjectId} variant="dkm" mobile={mobile}
+          enabled={vitisDkmReadConfigured()} onWorkspaceNameChange={onWorkspaceNameChange} /> : undefined} />
 
       <div className="flex min-h-0 w-full min-w-0 flex-1 overflow-hidden">
         <div className="relative flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-auto scrollbar-hide">
           <main className="relative flex min-h-full w-full min-w-0 flex-1 flex-col">
             <div className="app-page-content relative flex min-h-full min-w-0 w-full max-w-none flex-1 flex-col self-stretch px-4 md:px-10 py-3">
-              <AppErrorBoundary><Outlet /></AppErrorBoundary>
+              <AppErrorBoundary><Outlet context={{ workspaceName: activeWorkspaceName } satisfies VitisDkmOutletContext} /></AppErrorBoundary>
             </div>
           </main>
         </div>

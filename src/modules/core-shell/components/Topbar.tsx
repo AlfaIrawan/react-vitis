@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Bell, Circle, ListTodo, LogOut, MoreHorizontal, Palette, User } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -11,7 +11,7 @@ import { normalizeUserDisplayName } from '@/lib/userDisplayName'
 import { NotificationPanel } from './NotificationPanel'
 import { AppLauncher } from './AppLauncher'
 
-export function Topbar({ onToggleThemeSettings, onToggleTodoPanel }: { onToggleThemeSettings: () => void; onToggleTodoPanel: () => void }) {
+export function Topbar({ onToggleThemeSettings, onToggleTodoPanel, workspaceSwitcher }: { onToggleThemeSettings: () => void; onToggleTodoPanel: () => void; workspaceSwitcher?: ReactNode }) {
   const navigate = useNavigate()
   const session = getSession()
   const userId = session?.user.id
@@ -60,6 +60,7 @@ export function Topbar({ onToggleThemeSettings, onToggleTodoPanel }: { onToggleT
             AI Workflow Automation
           </span>
         </div>
+        {workspaceSwitcher && <div className="topbar-workspace-switcher min-w-0">{workspaceSwitcher}</div>}
 
         {/* Right Side Actions */}
         <div className="flex items-center gap-2">

@@ -36,6 +36,8 @@ export type RepositoryExplorerDocument = {
   updatedAt: string
   fileSize?: number | null
   groupLabel?: string
+  verifiedFileName?: string
+  owner?: string
 }
 
 type ExplorerSortKey = 'name' | 'dateModified' | 'type' | 'size'
@@ -55,6 +57,7 @@ type DocumentRepositoryExplorerViewProps = {
   onFolderDrop: (event: DragEvent, folderId: string) => void
   groupByType?: boolean
   groupByLabel?: boolean
+  groupHeading?: string
   showSelection?: boolean
   selectedIds?: string[]
   onToggleRowSelection?: (documentId: string) => void
@@ -212,6 +215,7 @@ export function DocumentRepositoryExplorerView({
   onFolderDrop,
   groupByType = false,
   groupByLabel = false,
+  groupHeading = 'Type',
   showSelection = false,
   selectedIds = [],
   onToggleRowSelection,
@@ -265,20 +269,22 @@ export function DocumentRepositoryExplorerView({
     })
   }
 
-  const colSpan = 4 + (showSelection ? 1 : 0)
+  const colSpan = 6 + (showSelection ? 1 : 0)
   const isEmpty = folders.length === 0 && documents.length === 0
   const allVisibleSelected =
     visibleDocumentIds.length > 0 && visibleDocumentIds.every((id) => selectedIds.includes(id))
 
   return (
     <div style={tableScrollFadeStyle} className="min-h-0 w-full flex-1 overflow-auto rounded-xl scrollbar-hide pb-6">
-      <table className="w-full min-w-[720px] table-fixed border-collapse select-none text-xs">
+      <table className="w-full min-w-[920px] table-fixed border-collapse select-none text-xs">
         <colgroup>
           {showSelection ? <col className="w-10" /> : null}
-          <col className="w-[38%]" />
+          <col className="w-[30%]" />
           <col className="w-[18%]" />
-          <col className="w-[28%]" />
-          <col className="w-[16%]" />
+          <col className="w-[18%]" />
+          <col className="w-[10%]" />
+          <col className="w-[12%]" />
+          <col className="w-[12%]" />
         </colgroup>
         <thead className="sticky top-0 z-10">
           <tr className="text-left text-muted-foreground">
@@ -339,6 +345,8 @@ export function DocumentRepositoryExplorerView({
               onToggleSort={toggleSort}
               alignRight
             />
+            <th scope="col" className={cn(HEADER_CELL_CLASS, 'bg-white/90 dark:bg-slate-900/90')}>Owner</th>
+            <th scope="col" className={cn(HEADER_CELL_CLASS, 'bg-white/90 dark:bg-slate-900/90')}>KB progress</th>
           </tr>
         </thead>
         <tbody>
@@ -350,6 +358,7 @@ export function DocumentRepositoryExplorerView({
               <ExplorerGroup
                 key={group.label || 'all'}
                 label={group.label}
+                groupHeading={groupHeading}
                 rows={group.rows}
                 collapsed={isCollapsed}
                 colSpan={colSpan}
@@ -438,6 +447,7 @@ function ExplorerHeaderCell({
 
 function ExplorerGroup({
   label,
+  groupHeading,
   rows,
   collapsed,
   colSpan,
@@ -457,6 +467,7 @@ function ExplorerGroup({
   onFolderDrop,
 }: {
   label: string
+  groupHeading: string
   rows: ExplorerRow[]
   collapsed: boolean
   colSpan: number
@@ -491,7 +502,7 @@ function ExplorerGroup({
             ) : (
               <FolderOpen className="h-3.5 w-3.5 shrink-0" aria-hidden />
             )}
-            <span>Type: {label}</span>
+            <span>{groupHeading}: {label}</span>
             <ChevronRight className={cn('h-3.5 w-3.5 transition-transform', !collapsed && 'rotate-90')} aria-hidden />
           </button>
         </td>
@@ -533,6 +544,8 @@ function ExplorerGroup({
                     {EXPLORER_FOLDER_TYPE_LABEL}
                   </td>
                   <td className={cn(BODY_CELL_CLASS, 'text-right text-muted-foreground', tintRow)}>—</td>
+                  <td className={cn(BODY_CELL_CLASS, 'text-muted-foreground', tintRow)}>—</td>
+                  <td className={cn(BODY_CELL_CLASS, 'text-muted-foreground', tintRow)}>—</td>
                 </tr>
               )
             }
@@ -567,7 +580,7 @@ function ExplorerGroup({
                 ) : null}
                 <td className={cn(BODY_CELL_CLASS, selected || checked ? 'bg-primary/10' : tintFirst)}>
                   <span className="flex min-w-0 items-center gap-2 font-medium text-foreground">
-                    <FileTypeIconImg fileName={row.document.fileName || row.document.name} />
+                    <FileTypeIconImg fileName={row.document.verifiedFileName ?? ''} />
                     <span className="truncate">{row.document.fileName || row.document.name}</span>
                   </span>
                 </td>
@@ -578,6 +591,8 @@ function ExplorerGroup({
                 <td className={cn(BODY_CELL_CLASS, 'text-right tabular-nums text-muted-foreground')}>
                   {formatExplorerSize(row.document.fileSize)}
                 </td>
+                <td className={cn(BODY_CELL_CLASS, 'truncate text-muted-foreground')} title={row.document.owner}>{row.document.owner ?? 'Unavailable'}</td>
+                <td className={cn(BODY_CELL_CLASS, 'text-muted-foreground')}><span className="inline-flex rounded-full border border-border/70 px-2 py-0.5" title="No authorized index status is connected">Unavailable</span></td>
               </tr>
             )
           })}
