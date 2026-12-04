@@ -2,11 +2,6 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const wib = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Asia/Jakarta', day: '2-digit', month: '2-digit',
-  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-})
-
 function checkoutSha(root) {
   try {
     return execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], {
@@ -37,11 +32,7 @@ export function readBuildMetadata(root, options = {}) {
   const gitSha = [env.APP_GIT_SHA, env.BUILD_VCS_NUMBER, env.GITHUB_SHA, env.CODEBUILD_RESOLVED_SOURCE_VERSION]
     .map(shortSha).find(Boolean) ?? shortSha(resolveGitSha(root))
   const builtAt = now.toISOString()
-  const parts = Object.fromEntries(wib.formatToParts(now).map(({ type, value }) => [type, value]))
-  const label = number
-    ? [`v${version}`, `build ${number}`, gitSha, `${parts.day}/${parts.month} ${parts.hour}:${parts.minute} WIB`]
-        .filter(Boolean).join(' - ')
-    : 'dev'
+  const label = number ? `v${version} (build ${number})` : `v${version} (dev)`
   return { version, buildNumber: number, gitSha, builtAt, label }
 }
 

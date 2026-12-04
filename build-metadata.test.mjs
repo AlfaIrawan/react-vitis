@@ -14,27 +14,27 @@ function fixture(t, version = '2026.0.0 (build 30)') {
   })
 }
 
-test('TeamCity number, source revision and WIB display work without .git', (t) => {
+test('TeamCity number and source revision work without .git', (t) => {
   const value = fixture(t)({ BUILD_NUMBER: '412', BUILD_VCS_NUMBER: 'D29026492F7E5B29' },
     () => assert.fail('CI revision must take precedence over Git'))
   assert.deepEqual(value, {
     version: '2026.0.0', buildNumber: '412', gitSha: 'd290264',
     builtAt: '2026-12-04T09:15:00.000Z',
-    label: 'v2026.0.0 - build 412 - d290264 - 04/12 16:15 WIB',
+    label: 'v2026.0.0 (build 412)',
   })
 })
 
 test('AWS CI build number and checked-out SHA fallback', (t) => {
-  const read = fixture(t, '0.0.0')
+  const read = fixture(t, '2026.0.0')
   assert.equal(read({ GITHUB_RUN_NUMBER: '29', GITHUB_SHA: '29b44ba3471dc09b' }).gitSha, '29b44ba')
   const metadata = read({ CODEBUILD_BUILD_NUMBER: '91' })
-  assert.equal(metadata.label, 'v0.0.0 - build 91 - abcdef1 - 04/12 16:15 WIB')
+  assert.equal(metadata.label, 'v2026.0.0 (build 91)')
 })
 
 test('local uses dev and version.json emits identical metadata', (t) => {
   const read = fixture(t)
   const value = read({ BUILD_NUMBER: '', APP_GIT_SHA: 'not-a-commit' }, () => '')
-  assert.equal(value.label, 'dev')
+  assert.equal(value.label, 'v2026.0.0 (dev)')
   assert.equal(value.buildNumber, null)
   assert.equal(value.gitSha, null)
   let output
@@ -43,6 +43,7 @@ test('local uses dev and version.json emits identical metadata', (t) => {
   plugin.generateBundle.call({ emitFile(asset) { output = asset } })
   assert.equal(output.fileName, 'version.json')
   assert.deepEqual(JSON.parse(output.source), value)
+  assert.equal(JSON.parse(output.source).builtAt, '2026-12-04T09:15:00.000Z')
 })
 
 test('explicit CI inputs take precedence without publishing other environment variables', (t) => {

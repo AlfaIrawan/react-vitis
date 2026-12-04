@@ -83,8 +83,8 @@ export function LoginPage() {
     <AuthLoginLayout footer={(
       <>
         <AuthCopyrightNotice />
-        <span className="vitis-auth-build ml-auto text-xs text-muted-foreground" title={__APP_BUILD_METADATA__.builtAt}>
-          Build Version {__APP_BUILD_METADATA__.label}
+        <span className="vitis-auth-build ml-auto text-xs text-muted-foreground">
+          Build Version {__APP_BUILD_LABEL__}
         </span>
       </>
     )}>

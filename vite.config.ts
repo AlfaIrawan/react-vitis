@@ -8,7 +8,7 @@ const buildMetadata = readBuildMetadata(__dirname)
 // https://vite.dev/config/
 export default defineConfig({
   define: {
-    __APP_BUILD_METADATA__: JSON.stringify(buildMetadata),
+    __APP_BUILD_LABEL__: JSON.stringify(buildMetadata.label),
   },
   plugins: [react(), versionJsonPlugin(buildMetadata)],
   server: {
