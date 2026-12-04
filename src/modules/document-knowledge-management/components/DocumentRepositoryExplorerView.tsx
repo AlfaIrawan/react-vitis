@@ -35,6 +35,7 @@ export type RepositoryExplorerDocument = {
   fileName: string
   updatedAt: string
   fileSize?: number | null
+  groupLabel?: string
 }
 
 type ExplorerSortKey = 'name' | 'dateModified' | 'type' | 'size'
@@ -53,6 +54,7 @@ type DocumentRepositoryExplorerViewProps = {
   onFolderDragLeave: (folderId: string) => void
   onFolderDrop: (event: DragEvent, folderId: string) => void
   groupByType?: boolean
+  groupByLabel?: boolean
   showSelection?: boolean
   selectedIds?: string[]
   onToggleRowSelection?: (documentId: string) => void
@@ -165,9 +167,10 @@ function buildExplorerGroups(
   typeFilters: Set<string>,
   sort: { key: ExplorerSortKey; dir: ExplorerSortDir } | null,
   groupByType: boolean,
+  groupByLabel: boolean,
 ) {
   const allRows = applyTypeFilter(toExplorerRows(folders, documents), typeFilters)
-  if (!groupByType) {
+  if (!groupByType && !groupByLabel) {
     return [
       {
         label: '',
@@ -178,7 +181,7 @@ function buildExplorerGroups(
 
   const byType = new Map<string, ExplorerRow[]>()
   for (const row of allRows) {
-    const label = rowType(row)
+    const label = groupByLabel && row.kind === 'document' ? row.document.groupLabel ?? 'Not assigned' : rowType(row)
     const rows = byType.get(label) ?? []
     rows.push(row)
     byType.set(label, rows)
@@ -208,6 +211,7 @@ export function DocumentRepositoryExplorerView({
   onFolderDragLeave,
   onFolderDrop,
   groupByType = false,
+  groupByLabel = false,
   showSelection = false,
   selectedIds = [],
   onToggleRowSelection,
@@ -230,8 +234,8 @@ export function DocumentRepositoryExplorerView({
   }, [folders, documents])
 
   const groups = useMemo(
-    () => buildExplorerGroups(folders, documents, typeFilters, sort, groupByType),
-    [folders, documents, typeFilters, sort, groupByType],
+    () => buildExplorerGroups(folders, documents, typeFilters, sort, groupByType, groupByLabel),
+    [folders, documents, typeFilters, sort, groupByType, groupByLabel],
   )
 
   const visibleDocumentIds = useMemo(

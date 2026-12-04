@@ -28,17 +28,16 @@ import { Select } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { EnterpriseGroupByControl } from '@/components/enterprise/EnterpriseGroupByControl'
 import { EnterpriseSelectionToggle } from '@/components/enterprise/EnterpriseSelectionToggle'
-import { EnterpriseColumnVisibilityControl } from '@/components/enterprise/EnterpriseColumnVisibilityControl'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { EnterpriseNavIconRail } from '@/components/enterprise/EnterpriseNavIconRail'
 import { vitisDkmReadConfigured, listVitisWorkspaceDocuments } from '../lib/vitisDocumentBrowse'
 import type { DocumentListResponse, DocumentResponse } from '@/lib/api/documentKnowledgeApi'
 import { cn } from '@/lib/utils'
 import { DocumentRepositoryExplorerView } from '../components/DocumentRepositoryExplorerView'
-import { DocumentRepositoryPaginationControls, DocumentRepositoryTableView } from '../components/DocumentRepositoryTableView'
+import { DocumentRepositoryPaginationControls } from '../components/DocumentRepositoryTableView'
 import { RepositoryViewModeSwitch, type RepositoryLayoutMode } from '../components/RepositoryViewModeSwitch'
 import { humanizeCode, mapDocumentToRepositoryItem, statusBadgeClass, UNIDENTIFIED_PROJECT_LABEL } from '../lib/documentRepositoryPresentation'
-import { REPOSITORY_COLUMN_CHOICES, toggleDocumentSelection, type RepositoryColumnChoice } from '../lib/repositoryControls'
+import { toggleDocumentSelection } from '../lib/repositoryControls'
 
 const NAV = [
   { id: 'overview', group: 'Command Center', label: 'Knowledge intelligence dashboard', icon: Sparkles },
@@ -53,13 +52,15 @@ const NAV = [
 ] as const
 const GROUPS = ['Command Center', 'Control Library', 'Assurance & Traceability'] as const
 type Panel = (typeof NAV)[number]['id']
-type View = RepositoryLayoutMode | 'table'
+type View = RepositoryLayoutMode
+type GroupMode = 'type' | 'capability' | 'status' | 'folder'
 const SURFACE = 'liquid-glass-enterprise-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-blue-300 ring-2 ring-blue-100 dark:border-blue-800/70 dark:ring-blue-900/50'
-const GROUP_OPTIONS = [{ key: 'type', label: 'Type' }] as const
+const GROUP_OPTIONS = [{ key: 'type', label: 'Type' }, { key: 'capability', label: 'Capability' },
+  { key: 'status', label: 'Status' }, { key: 'folder', label: 'Folder' }] as const
 const VIEW_LABELS = { folders: 'Document card view', split: 'Split details view' }
 const noop = () => undefined
-const REPOSITORY_COLUMN_LIMIT = 7
-const DEFAULT_HIDDEN_REPOSITORY_COLUMNS: RepositoryColumnChoice[] = ['linked', 'access']
+const KPI_DESTINATION: Panel[] = ['repository', 'templates', 'knowledge', 'artifacts', 'meetings', 'repository']
+const RECENT_MS = 7 * 24 * 60 * 60 * 1000
 
 const KPI = [
   { name: 'Total Documents', icon: FileText, tone: 'from-slate-50/85 via-white/90 to-sky-50/75', empty: 'No documents yet', stroke: '#0ea5e9' },
@@ -88,7 +89,10 @@ export function VitisDocumentKnowledgePage() {
   const workspaceId = useVitisWorkspace(state => state.subjectId === getSession()?.user.id && state.workspaceIds.includes(state.workspaceId) ? state.workspaceId : '')
   const loading = false
   const [displayName, setDisplayName] = useState<string | null>(null)
+  const subjectId = useVitisWorkspace(state => state.subjectId)
   const [panel, setPanel] = useState<Panel>('repository')
+  const [drill, setDrill] = useState<{ workspace: string; subject: string; type: 'recent' } | null>(null)
+  const choosePanel = (next: Panel) => { setDrill(null); setPanel(next) }
   const mobile = useMobileLayout()
   const [navOverride, setNavOverride] = useState<boolean | null>(null)
   const collapsed = navOverride ?? mobile
@@ -136,23 +140,42 @@ export function VitisDocumentKnowledgePage() {
     }
   }, [mobile, navDocked, navWidthVariant, collapsed, showNav, showKpi, showFilters, panel, workspaceId, loading])
 
-  const [repositoryTotal, setRepositoryTotal] = useState<{ workspace: string; total: number } | null>(null)
+  const [pageSnapshot, setPageSnapshot] = useState<{ subject: string; workspace: string; data: DocumentListResponse } | null>(null)
+  const reportPage = useCallback((workspace: string, data: DocumentListResponse | null) => {
+    setPageSnapshot(current => data ? { subject: subjectId, workspace, data }
+      : current?.subject === subjectId && current.workspace === workspace ? null : current)
+  }, [subjectId])
+  const [repositoryTotal, setRepositoryTotal] = useState<{ workspace: string; subject: string; total: number } | null>(null)
   const reportTotal = useCallback((workspace: string, total: number | null) => {
-    setRepositoryTotal(current => total === null ? (current?.workspace === workspace ? null : current) : { workspace, total })
-  }, [])
+    setRepositoryTotal(current => total === null ? (current?.workspace === workspace && current.subject === subjectId ? null : current) : { workspace, subject: subjectId, total })
+  }, [subjectId])
   const current = NAV.find(item => item.id === panel) ?? NAV[1]
   const selectedWorkspace = workspaceId || null
-  const total = repositoryTotal && repositoryTotal.workspace === selectedWorkspace ? repositoryTotal.total : null
+  const total = repositoryTotal && repositoryTotal.workspace === selectedWorkspace && repositoryTotal.subject === subjectId ? repositoryTotal.total : null
+  useEffect(() => {
+    setPageSnapshot(current => current?.subject === subjectId && current.workspace === selectedWorkspace ? current : null)
+    setRepositoryTotal(current => current?.subject === subjectId && current.workspace === selectedWorkspace ? current : null)
+  }, [subjectId, selectedWorkspace])
+  const authorizedPage = pageSnapshot !== null && pageSnapshot.subject === subjectId && pageSnapshot.workspace === selectedWorkspace && vitisDkmReadConfigured()
+    ? pageSnapshot.data : null
+  const recentOnly = drill !== null && drill.workspace === selectedWorkspace && drill.subject === subjectId
+  const openKpi = (index: number) => {
+    choosePanel(KPI_DESTINATION[index])
+    if (index === 5 && selectedWorkspace) setDrill({ workspace: selectedWorkspace, subject: subjectId, type: 'recent' })
+  }
   return (
     <div className={cn('min-h-0 pb-0', mobile
       ? 'space-y-3 [&_button:not([role=switch])]:min-h-[44px] [&_button:not([role=switch])]:min-w-[44px]'
       : 'space-y-6')}>
       <div ref={headerRef} className={cn(mobile ? 'space-y-3' : 'space-y-6', workspaceDockedContentInsetClass(insetRail, collapsed, navWidthVariant))}>
       {!mobile && <Breadcrumb items={[{ label: 'Document & Knowledge Management' }]} />}
-      <PageHeader className={mobile ? 'items-center gap-2' : 'flex-wrap'} title="Document & Knowledge Management"
-        description={mobile ? undefined : 'Organize documents, templates, knowledge assets, and reusable content linked to projects and work execution'}
-        right={<div className={cn('flex min-w-0 items-start gap-2', mobile && 'max-w-full flex-wrap')}>
-          <VitisWorkspaceSelector variant="dkm" mobile={mobile} enabled={vitisDkmReadConfigured()} onWorkspaceNameChange={setDisplayName} />
+      <div className={cn('min-w-0', mobile ? 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1' : 'flex items-start justify-between gap-3')}>
+        {mobile ? <h1 className="min-w-0 truncate text-[15px] font-bold leading-tight" title="Document & Knowledge Management" aria-label="Document & Knowledge Management">Documents &amp; Knowledge</h1>
+          : <PageHeader title="Document & Knowledge Management" description="Organize documents, templates, knowledge assets, and reusable content linked to projects and work execution" />}
+        <div className={cn('flex min-w-0 items-center gap-2', mobile ? 'contents' : 'shrink-0')}>
+          <div className={cn(mobile && 'col-span-2 row-start-2 min-w-0')}>
+            <VitisWorkspaceSelector variant="dkm" mobile={mobile} enabled={vitisDkmReadConfigured()} onWorkspaceNameChange={setDisplayName} />
+          </div>
           <DkmHeaderTools mobile={mobile}><div role="group" aria-label="Document workspace controls" className={cn('flex shrink-0 flex-nowrap items-center gap-2 rounded-xl border border-border/60 p-1.5 shadow-sm', mobile ? 'bg-background' : 'bg-muted/30')}>
           <button type="button" className={cn(HEADER_CONTROL, showKpi && HEADER_ACTIVE)} aria-pressed={showKpi}
             aria-label={showKpi ? 'Hide KPI cards' : 'Show KPI cards'} onClick={() => setShowKpi(v => !v)}>
@@ -170,35 +193,24 @@ export function VitisDocumentKnowledgePage() {
           <button type="button" className={HEADER_CONTROL} disabled aria-label="Export library unavailable" title="Export library is not connected in Vitis">
             <ArrowDownToLine className="size-5" aria-hidden="true" />
           </button>
-        </div></DkmHeaderTools></div>}
-      />
+        </div></DkmHeaderTools></div>
+      </div>
       {showKpi && <div role={mobile ? 'region' : undefined} aria-label={mobile ? 'Knowledge KPI cards' : undefined}
         className={cn('min-w-0', mobile
           ? 'flex w-full max-w-full snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-1'
           : 'grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-6')}>
-        {KPI.map(({ name, icon: Icon, tone, empty, stroke }, index) => (
-          <button key={name} type="button" onClick={() => setPanel('overview')} className={cn('group text-left', mobile ? 'w-[calc(50%_-_6px)] min-w-[160px] shrink-0 snap-start' : 'min-w-0')}>
+        {KPI.map(({ name, icon: Icon, tone }, index) => (
+          <button key={name} type="button" onClick={() => openKpi(index)} className={cn('group text-left', mobile ? 'w-[calc(50%_-_6px)] min-w-[160px] shrink-0 snap-start' : 'min-w-0')}>
             <Card className={cn('relative overflow-hidden rounded-2xl border border-white/40 bg-gradient-to-br p-4 ring-1 ring-black/[0.04] shadow-[0_14px_40px_rgba(15,23,42,0.10)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_56px_rgba(15,23,42,0.14)] dark:!bg-none dark:bg-card', mobile && 'p-3', tone)}>
               <div className="pointer-events-none absolute -bottom-4 -right-3 rounded-full bg-white/60 p-3 opacity-[0.08] transition-transform group-hover:scale-110" aria-hidden="true"><Icon className="size-8" /></div>
               <div className="text-xs text-muted-foreground">{name}</div>
               <div className={cn('mt-1 flex items-center gap-3 text-2xl font-bold leading-none tabular-nums', mobile ? 'h-7' : 'h-10')}>
-                <span>{index === 0 ? (total ?? 0).toLocaleString() : '0'}</span>
-                <svg viewBox="0 0 80 28" preserveAspectRatio="none" className="h-full min-w-0 flex-1" aria-hidden="true">
-                  <defs><linearGradient id={'vitis-dkm-kpi-' + index} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={stroke} stopOpacity=".32" />
-                    <stop offset="100%" stopColor={stroke} stopOpacity=".03" />
-                  </linearGradient></defs>
-                  <path d="M0 12 H80 V28 H0 Z" fill={`url(#vitis-dkm-kpi-${index})`} />
-                  <path d="M0 12 H80" fill="none" stroke={stroke} strokeWidth="1.8" vectorEffect="non-scaling-stroke" />
-                </svg>
+                <span>{index === 0 && total !== null ? total.toLocaleString() : '—'}</span>
               </div>
-              <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                <span className="flex min-w-0 items-center gap-2"><Icon className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span className="truncate" title={index === 0 && total ? 'Selected workspace' : empty}>{index === 0 && total ? 'Selected workspace' : empty}</span>
-                </span>
-                <span className="shrink-0 font-semibold text-emerald-600 dark:text-emerald-400">
-                  {index === 0 && total ? '—' : index === 0 || index === 3 ? '0%' : '0'}
-                </span>
+              <div className="mt-2 flex items-center gap-2 text-[11px] text-muted-foreground">
+                <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{index === 0 && total !== null ? 'Selected workspace'
+                  : index === 5 ? 'Browse recent on each page' : 'Metric unavailable'}</span>
               </div>
             </Card>
           </button>
@@ -217,7 +229,7 @@ export function VitisDocumentKnowledgePage() {
           </button>
         )}
         {showNav && mobile && mobileNavOpen && <MobileDkmNavigation panel={panel}
-          onClose={() => setMobileNavOpen(false)} onSelect={next => { setPanel(next); setMobileNavOpen(false) }} />}
+          onClose={() => setMobileNavOpen(false)} onSelect={next => { choosePanel(next); setMobileNavOpen(false) }} />}
         {showNav && !mobile && createPortal(
         <aside data-dkm-desktop-rail className={cn('fixed bottom-0 left-0 top-12 z-30 flex min-h-0 flex-col pr-1',
           collapsed ? 'w-[56px]' : 'w-[260px]')}>
@@ -234,7 +246,7 @@ export function VitisDocumentKnowledgePage() {
             <div className="mt-1.5 text-sm font-semibold leading-snug">Governed library, KB context, and delivery traceability</div>
           </div>}
           <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-1.5', collapsed && workspaceNavMenuScrollClass())}>
-            {collapsed ? <EnterpriseNavIconRail<Panel> items={[...NAV]} activeId={panel} onSelect={setPanel}
+            {collapsed ? <EnterpriseNavIconRail<Panel> items={[...NAV]} activeId={panel} onSelect={choosePanel}
               className={mobile ? 'flex-row flex-wrap overflow-visible' : undefined} /> : (
               <div className={ultraItems ? 'space-y-1.5' : compactItems ? 'space-y-2' : 'space-y-4'}>
                 {GROUPS.map(group => <div className="space-y-1.5" key={group}>
@@ -242,7 +254,7 @@ export function VitisDocumentKnowledgePage() {
                   {NAV.filter(item => item.group === group).map(({ id, label, icon: Icon }) => {
                     const [badge, description] = NAV_HINTS[id]
                     const active = panel === id
-                    return <button type="button" key={id} aria-current={active ? 'page' : undefined} title={label} onClick={() => setPanel(id)}
+                    return <button type="button" key={id} aria-current={active ? 'page' : undefined} title={label} onClick={() => choosePanel(id)}
                       className={cn('group relative flex w-full gap-3 overflow-hidden border text-left transition-all duration-200',
                         mobile ? 'items-start rounded-[20px] px-3.5 py-3'
                           : compactItems ? cn('items-center px-3', ultraItems ? 'rounded-[14px] py-1.5' : 'rounded-[18px] py-2.5')
@@ -281,8 +293,8 @@ export function VitisDocumentKnowledgePage() {
         </aside>, document.body)}
         <main ref={mainRef} className={cn('flex min-h-0 min-w-0 w-full flex-col self-stretch', workspaceMainColumnClass(insetRail, collapsed, navWidthVariant))}>
           {panel === 'repository' ? (
-            <Repository key={selectedWorkspace ?? 'no-workspace'} workspaceId={selectedWorkspace} workspaceName={displayName} tenantLoading={loading}
-              showFilters={showFilters} reportTotal={reportTotal} panelRef={panelRef} panelHeight={panelHeight} />
+            <Repository key={JSON.stringify([subjectId, selectedWorkspace])} recentOnly={recentOnly} clearDrill={() => setDrill(null)} workspaceId={selectedWorkspace} workspaceName={displayName} tenantLoading={loading}
+              showFilters={showFilters} reportTotal={reportTotal} reportPage={reportPage} panelRef={panelRef} panelHeight={panelHeight} />
           ) : (
             <>
               {panel !== 'overview' && showFilters && <SearchFilters label="Search and filters" mobile={mobile} searchOnly={!PANEL_ACTIONS[panel]}>
@@ -297,7 +309,8 @@ export function VitisDocumentKnowledgePage() {
                   <DocumentRepositoryPaginationControls page={1} pageSize={10} totalCount={0} unavailable
                     unavailableLabel="Audit count unavailable" onPageChange={noop} onPageSizeChange={noop} />
                 ) : undefined}>
-                <DisconnectedDkmPanel panel={panel} mobile={mobile} />
+                <DkmSupportingPanel key={JSON.stringify([subjectId, selectedWorkspace, panel])} panel={panel}
+                  mobile={mobile} snapshot={authorizedPage} openRepository={() => choosePanel('repository')} />
               </DkmPanel>
             </>
           )}
@@ -495,7 +508,7 @@ function DkmPanel({ id, title, description, icon, headerBadge, right, auditDeskt
   </section>
 }
 
-function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, reportTotal, panelRef, panelHeight }: {
+function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, reportTotal, panelRef, panelHeight, recentOnly, clearDrill, reportPage }: {
   workspaceId: string | null
   workspaceName: string | null
   tenantLoading: boolean
@@ -503,6 +516,9 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
   panelRef: Ref<HTMLElement>
   panelHeight: number | null
   reportTotal: (workspace: string, total: number | null) => void
+  reportPage: (workspace: string, data: DocumentListResponse | null) => void
+  recentOnly: boolean
+  clearDrill: () => void
 }) {
   const configured = vitisDkmReadConfigured()
   const canLoad = configured && Boolean(workspaceId)
@@ -510,14 +526,14 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
   const [pageSize, setPageSize] = useState(10)
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<{ request: string; data?: DocumentListResponse; error?: string }>()
-  const [view, setView] = useState<View>('table')
+  const [view, setView] = useState<View>('explorer')
   const [query, setQuery] = useState('')
   const mobile = useMobileLayout()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedRows, setSelectedRows] = useState<string[]>([])
   const [selectionMode, setSelectionMode] = useState(false)
-  const [groupByType, setGroupByType] = useState(true)
-  const [hiddenColumns, setHiddenColumns] = useState<RepositoryColumnChoice[]>(DEFAULT_HIDDEN_REPOSITORY_COLUMNS)
+  const [group, setGroup] = useState<GroupMode | null>('type')
+  const [folder, setFolder] = useState<string | null>(null)
   const request = `${page}:${pageSize}:${attempt}`
 
   useEffect(() => {
@@ -539,16 +555,21 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
   const data = state?.request === request ? state.data : undefined
   const error = state?.request === request ? state.error : undefined
   useEffect(() => {
-    if (workspaceId) reportTotal(workspaceId, data?.total ?? null)
-  }, [workspaceId, data, reportTotal])
+    if (workspaceId) {
+      reportTotal(workspaceId, data?.total ?? null)
+      reportPage(workspaceId, data ?? null)
+    }
+  }, [workspaceId, data, reportTotal, reportPage])
   const documents = useMemo(() => data?.items ?? [], [data])
   const visible = useMemo(() => {
     const term = query.trim().toLocaleLowerCase()
-    if (!term) return documents
-    return documents.filter(doc => [
-      doc.title, doc.summary, doc.document_type_code, doc.category_code, doc.status_code, ...(doc.tags ?? []),
-    ].some(value => typeof value === 'string' && value.toLocaleLowerCase().includes(term)))
-  }, [documents, query])
+    const cutoff = recentOnly ? Date.now() - RECENT_MS : 0
+    return documents.filter(doc =>
+      (!folder || doc.folder_id === folder) &&
+      (!recentOnly || Date.parse(doc.updated_date || doc.created_date) >= cutoff) &&
+      (!term || [doc.title, doc.summary, doc.document_type_code, doc.category_code, doc.status_code, doc.capability_code,
+        ...(doc.tags ?? [])].some(value => typeof value === 'string' && value.toLocaleLowerCase().includes(term))))
+  }, [documents, query, recentOnly, folder])
   const selected = visible.find(doc => doc.id === selectedId)
   const items = visible.map(doc => {
     const safeDoc = { ...doc, tags: doc.tags ?? [], context_links: doc.context_links ?? [], access_scope_codes: doc.access_scope_codes ?? [] }
@@ -562,8 +583,22 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
   const toggleVisible = (ids: string[]) => setSelectedRows(current => toggleDocumentSelection(current, ids))
   const selection = selectionMode ? { selectedIds: selectedRows, onToggleRowSelection: toggleRow, onToggleAllVisible: toggleVisible } : undefined
   const selectedCount = visible.filter(doc => selectedRows.includes(doc.id)).length
-  const tableMode = view === 'table' || view === 'split'
-  const shownColumnCount = REPOSITORY_COLUMN_CHOICES.length - hiddenColumns.length
+  const folders = [...new Set(documents.flatMap(doc => typeof doc.folder_id === 'string' && doc.folder_id ? [doc.folder_id] : []))]
+  const folderLabel = (id: string | null | undefined) => {
+    if (!id) return 'Unfiled'
+    const index = folders.indexOf(id)
+    return index < 0 ? 'Folder unavailable' : `Folder ${index + 1} · name unavailable`
+  }
+  const pageChange = (next: number) => { clearSelection(); setFolder(null); setPage(next) }
+  const sizeChange = (next: number) => { setPageSize(next); pageChange(1) }
+  const explorer = <DocumentRepositoryExplorerView key={group ?? 'ungrouped'} folders={[]} documents={items.map(item => {
+    const doc = visible.find(value => value.id === item.id)
+    const groupLabel = group === 'status' ? item.status : group === 'capability' ? humanizeCode(doc?.capability_code ?? '') || 'No capability'
+      : group === 'folder' ? folderLabel(doc?.folder_id) : undefined
+    return { id: item.id, name: item.name, fileName: item.fileName, updatedAt: item.updatedAt, groupLabel }
+  })} selectedDocumentId={selectedId} dropTargetFolderId={null} onOpenFolder={noop} onOpenDocument={setSelectedId}
+    onFolderContextMenu={noop} onDocumentContextMenu={noop} onFolderDragOver={noop} onFolderDragLeave={noop} onFolderDrop={noop}
+    groupByType={group === 'type'} groupByLabel={group !== null && group !== 'type'} showSelection={selectionMode} {...selection} />
 
   return (
     <>
@@ -595,7 +630,7 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
             </div>
             <div className={cn('flex shrink-0 items-center gap-2',
               mobile ? 'min-h-10 flex-wrap [&>div:first-child]:h-auto' : 'h-10 lg:justify-end')}>
-              <RepositoryViewModeSwitch value={view === 'table' ? null : view} labels={VIEW_LABELS} onChange={next => changeView(next === view ? 'table' : next)} />
+              <RepositoryViewModeSwitch value={view} labels={VIEW_LABELS} onChange={changeView} />
             </div>
           </div>
         </div>
@@ -608,33 +643,22 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
           <DkmHeaderTools mobile={mobile} label="Repository view and selection options" align="start">
           <div className={mobile ? 'flex w-max max-w-[calc(100vw-48px)] flex-wrap items-center gap-2 rounded-xl border border-border bg-background p-2 shadow-xl [&>button[role=switch]]:min-h-[44px]' : 'contents'}>
           <EnterpriseGroupByControl options={GROUP_OPTIONS} disabled={!data}
-            value={view === 'explorer' && groupByType ? 'type' : null}
-            onChange={value => { setGroupByType(value === 'type'); if (value === 'type' && view !== 'explorer') changeView('explorer') }} />
+            value={group} onChange={value => { clearSelection(); setGroup(value as GroupMode | null); if (view === 'folders') setView('explorer') }} />
           {data && <EnterpriseSelectionToggle checked={selectionMode} onChange={checked => { setSelectionMode(checked); setSelectedRows([]) }} />}
-          {tableMode && <EnterpriseColumnVisibilityControl columns={REPOSITORY_COLUMN_CHOICES}
-            hidden={new Set(hiddenColumns)} visibleCount={shownColumnCount}
-            canEnable={() => shownColumnCount < REPOSITORY_COLUMN_LIMIT}
-            limitReachedMessage="Maximum 7 columns shown at once. Hide one to make room."
-            onShowAll={() => setHiddenColumns(DEFAULT_HIDDEN_REPOSITORY_COLUMNS)} showAllLabel="Reset to default columns"
-            onToggle={key => setHiddenColumns(previous => {
-              const count = REPOSITORY_COLUMN_CHOICES.length - previous.length
-              if (previous.includes(key)) return count < REPOSITORY_COLUMN_LIMIT ? previous.filter(column => column !== key) : previous
-              return count > 1 ? [...previous, key] : previous
-            })} />}
           </div></DkmHeaderTools>
           {!mobile && <DocumentRepositoryPaginationControls page={page} pageSize={pageSize} totalCount={data?.total ?? 0}
-            unavailable={!data} unavailableLabel="Showing 0-0 of 0" onPageChange={next => { clearSelection(); setPage(next) }}
-            onPageSizeChange={size => { clearSelection(); setPage(1); setPageSize(size) }} />}
+            unavailable={!data} unavailableLabel="Showing 0-0 of 0" onPageChange={pageChange}
+            onPageSizeChange={sizeChange} />}
           {mobile && <MobileRepositoryPager page={page} pageSize={pageSize} total={data?.total}
-            onPageChange={next => { clearSelection(); setPage(next) }}
-            onPageSizeChange={size => { clearSelection(); setPage(1); setPageSize(size) }} />}
+            onPageChange={pageChange}
+            onPageSizeChange={sizeChange} />}
         </div>}>
-      {!configured ? <RepositoryUnavailable reason="Repository service is not configured." mobile={mobile} hiddenColumns={hiddenColumns} />
+      {!configured ? <RepositoryUnavailable reason="Repository service is not configured." mobile={mobile} />
         : tenantLoading ? <RepositoryState icon={<RefreshCw className="size-6 animate-spin" />} title="Loading workspace" description="Checking the active workspace." />
         : !workspaceId ? <RepositoryState icon={<FolderOpen className="size-6" />} title="Select one workspace"
           description="Use the workspace selector above. The repository does not combine documents across workspaces." />
-        : error ? <RepositoryUnavailable reason="Unable to load repository documents." retry={refresher} mobile={mobile} hiddenColumns={hiddenColumns} />
-        : !data ? <div className="overflow-x-auto"><DocumentRepositoryTableView key={hiddenColumns.join(":")} items={[]} hiddenColumnKeys={hiddenColumns} loading /></div>
+        : error ? <RepositoryUnavailable reason="Unable to load repository documents." retry={refresher} mobile={mobile} />
+        : !data ? <RepositoryState icon={<RefreshCw className="size-6 animate-spin" />} title="Loading documents" description="Checking this page in the selected workspace." />
         : <>
           <div className="flex min-h-12 flex-wrap items-center gap-2 border-b border-border/60 px-4 py-2 text-sm">
             <nav aria-label="Repository location" className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-muted-foreground">
@@ -645,6 +669,11 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
             </nav>
             <span className="ml-auto text-xs text-muted-foreground">Read-only · Metadata</span>
           </div>
+          <RepositoryFolderStrip folders={folders} active={folder} label={folderLabel} onSelect={value => { clearSelection(); setFolder(value) }} />
+          {recentOnly && <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-4 py-2 text-xs">
+            <Badge variant="outline">Updated in the last 7 days · current page only</Badge>
+            <Button type="button" variant="ghost" size="sm" onClick={() => { clearSelection(); clearDrill() }}>Clear recent filter</Button>
+          </div>}
           {selectionMode && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border/60 px-4 py-2 text-xs text-muted-foreground">
             {view === 'folders' && visible.length > 0 && <label className="flex items-center gap-1.5">
               <input type="checkbox" aria-label="Select all visible documents" checked={visible.every(doc => selectedRows.includes(doc.id))}
@@ -652,10 +681,11 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
             </label>}
             <span role="status">{selectedCount} selected on this page</span>
             <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => setSelectedRows([])} disabled={!selectedCount}>Clear selection</Button>
-            <span>Bulk actions are not connected.</span>
+            <Button type="button" variant="outline" size="sm" disabled title="Bulk move is not authorized in Vitis">Move selected</Button>
+            <Button type="button" variant="outline" size="sm" disabled title="Bulk deletion is not authorized in Vitis">Delete selected</Button>
           </div>}
           <div className="min-w-0 flex-1 overflow-auto">
-            {visible.length === 0 && !tableMode ? <RepositoryState icon={<FileText className="size-6" />}
+            {visible.length === 0 ? <RepositoryState icon={<FileText className="size-6" />}
               title={documents.length ? 'No matching documents' : 'No documents on this page'}
               description={documents.length ? 'Change or clear the filters to see the documents on this page.' : 'The repository returned no documents for this page.'} />
               : view === 'folders' ? <div className={cn('grid grid-cols-1 gap-3 p-4', !mobile && 'sm:grid-cols-2 xl:grid-cols-3')}>
@@ -668,14 +698,8 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
                     <span className="mt-1 block text-xs text-muted-foreground">{humanizeCode(doc.category_code)} · {humanizeCode(doc.status_code)}</span>
                   </button>
                 </div>)}
-              </div> : view === 'explorer' ? <DocumentRepositoryExplorerView folders={[]} documents={items.map(item => ({
-                id: item.id, name: item.name, fileName: item.fileName, updatedAt: item.updatedAt,
-              }))} selectedDocumentId={selectedId} dropTargetFolderId={null} onOpenFolder={noop} onOpenDocument={setSelectedId}
-                onFolderContextMenu={noop} onDocumentContextMenu={noop} onFolderDragOver={noop} onFolderDragLeave={noop} onFolderDrop={noop} groupByType={groupByType} showSelection={selectionMode} {...selection} />
-              : <div className={cn(view === 'split' && cn('grid min-w-0 gap-2', mobile ? 'grid-cols-[minmax(0,1fr)]' : 'xl:grid-cols-[minmax(0,1fr)_280px]'))}>
-                <div className="min-w-0 overflow-x-auto"><DocumentRepositoryTableView key={hiddenColumns.join(":")} items={items} kbProgressUnavailable
-                  hiddenColumnKeys={hiddenColumns} selection={selection}
-                  onDocumentClick={item => setSelectedId(item.id)} emptyMessage={query.trim() ? "No documents match search." : "No documents yet."} /></div>
+              </div> : view === 'explorer' ? explorer : <div className={cn('grid min-w-0 gap-2', mobile ? 'grid-cols-[minmax(0,1fr)]' : 'xl:grid-cols-[minmax(0,1fr)_280px]')}>
+                <div className="min-w-0 overflow-x-auto">{explorer}</div>
                 {view === 'split' && <aside aria-label="Document details" className={cn('min-w-0 border-t border-border/70 p-4', !mobile && 'xl:border-l xl:border-t-0')}>{selected
                   ? <DocumentProperties doc={selected} />
                   : <p className="text-sm text-muted-foreground">Select a document to inspect its metadata.</p>}</aside>}
@@ -686,6 +710,30 @@ function Repository({ workspaceId, workspaceName, tenantLoading, showFilters, re
       </DkmPanel>
     </>
   )
+}
+
+/** Folder chips only reflect links on the already authorized document page.
+ * A link is not proof of folder metadata or permission to enumerate its contents.
+ */
+function RepositoryFolderStrip({ folders, active, label, onSelect }: {
+  folders: string[]; active: string | null; label: (id: string) => string; onSelect: (id: string | null) => void
+}) {
+  return <section aria-label="Folders and Samples" className="min-w-0 border-b border-border/55 bg-muted/15 px-4 py-3">
+    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+      <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Folders</h3>
+      <span className="text-[11px] text-muted-foreground">Document links on this page</span>
+    </div>
+    <div className="flex items-center gap-2 overflow-x-auto pb-1">
+      <Button type="button" size="sm" variant={active === null ? 'secondary' : 'outline'} className="shrink-0" onClick={() => onSelect(null)} aria-pressed={active === null}>All documents</Button>
+      {folders.map(id => <Button key={id} type="button" size="sm" variant={active === id ? 'secondary' : 'outline'} className="shrink-0" onClick={() => onSelect(id)} aria-pressed={active === id}>
+        <FolderOpen className="size-4" aria-hidden />{label(id)}
+      </Button>)}
+      <Button type="button" size="sm" variant="outline" className="shrink-0" disabled title="Samples library is not authorized for Vitis">
+        <FileStack className="size-4" aria-hidden />Samples
+      </Button>
+    </div>
+    <p className="mt-1 text-[11px] text-muted-foreground">Folder library and Samples are not connected.</p>
+  </section>
 }
 
 function MobileRepositoryActions({ collapsed, children }: { collapsed: boolean; children: ReactNode }) {
@@ -753,8 +801,8 @@ function EmptyDropArea({ title, description, repository = false, compact = false
   )
 }
 
-function RepositoryUnavailable({ reason, retry, mobile, hiddenColumns }: {
-  reason: string; retry?: () => void; mobile: boolean; hiddenColumns: RepositoryColumnChoice[]
+function RepositoryUnavailable({ reason, retry, mobile }: {
+  reason: string; retry?: () => void; mobile: boolean
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -766,10 +814,7 @@ function RepositoryUnavailable({ reason, retry, mobile, hiddenColumns }: {
           <Home className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Home
         </span>
       </nav>
-      <div className="shrink-0 overflow-x-auto rounded-lg border border-border/50">
-        <DocumentRepositoryTableView key={hiddenColumns.join(":")} items={[]} hiddenColumnKeys={hiddenColumns}
-          emptyMessage="No documents to display." />
-      </div>
+      <RepositoryFolderStrip folders={[]} active={null} label={() => ''} onSelect={noop} />
       <EmptyDropArea compact={mobile} title="No documents available"
         description="Uploads are unavailable while the repository is disconnected." />
     </div>
@@ -798,76 +843,105 @@ function DkmEmptyTable({ columns, children }: { columns: readonly string[]; chil
   )
 }
 
-function DisconnectedDkmPanel({ panel, mobile }: { panel: Exclude<Panel, 'repository'>; mobile: boolean }) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <DkmWarning>{DKM_UNAVAILABLE_REASON[panel]}</DkmWarning>
-      {panel === 'knowledge' && <>
-        <p className="shrink-0 rounded-2xl border border-dashed border-slate-200 bg-slate-50/80 px-3 py-6 text-center text-xs text-slate-600 dark:border-border dark:bg-muted/50 dark:text-muted-foreground">
-          No knowledge base entries to show while the service is unavailable.
-        </p>
-        <div className="min-h-0 w-full flex-1 rounded-xl border border-border/30 bg-background/30 p-4 text-left text-sm text-muted-foreground">
-          No knowledge entries found for current filters.
+const PAGE_TABS = {
+  knowledge: ['Knowledge entries', 'Documents requiring indexing'],
+  templates: ['Master templates', 'Draft templates'],
+  explainers: ['Assistants', 'Linked knowledge'],
+  meetings: ['Meeting notes', 'Transcripts'],
+  activity: ['Activity', 'Audit'],
+} as const
+
+const PANEL_COLUMNS = {
+  knowledge: ['Knowledge entry', 'Source', 'Status', 'Updated'],
+  templates: ['Template', 'Type', 'Version', 'Status'],
+  explainers: ['Assistant', 'Knowledge sources', 'Status'],
+  meetings: ['Meeting', 'Context', 'Outcomes', 'Date'],
+  activity: ['Action', 'Document', 'Actor', 'Timestamp'],
+} as const
+
+function DkmSupportingPanel({ panel, mobile, snapshot, openRepository }: {
+  panel: Exclude<Panel, 'repository'>; mobile: boolean
+  snapshot: DocumentListResponse | null; openRepository: () => void
+}) {
+  const [tab, setTab] = useState(0)
+  const [selected, setSelected] = useState<string | null>(null)
+  const docs = snapshot?.items ?? []
+  const current = docs.find(doc => doc.id === selected)
+  const statusCounts = new Map<string, number>()
+  for (const doc of docs) {
+    const status = humanizeCode(doc.status_code) || 'Unspecified'
+    statusCounts.set(status, (statusCounts.get(status) ?? 0) + 1)
+  }
+  const pageLabel = snapshot ? `Repository page ${snapshot.page} · ${docs.length} validated documents` : 'No repository page loaded in this workspace'
+  const links = docs.flatMap(doc => doc.context_links.map(link => ({ doc, link })))
+  const hasTabs = panel !== 'overview' && panel !== 'artifacts' && panel !== 'versioning'
+
+  return <div className="flex min-h-0 flex-1 flex-col gap-3">
+    <DkmWarning>{DKM_UNAVAILABLE_REASON[panel]}</DkmWarning>
+    {(panel === 'overview' || panel === 'versioning' || panel === 'artifacts') && (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/55 bg-background/60 px-3 py-2 text-xs text-muted-foreground">
+        <span>{pageLabel}</span><Button type="button" size="sm" variant="outline" onClick={openRepository}>Open Document Repository</Button>
+      </div>
+    )}
+    {hasTabs && <>
+      <div aria-label="Panel views" role="group" className="flex flex-wrap items-center gap-2 rounded-xl border border-border/50 bg-background/70 p-2">
+        {PAGE_TABS[panel].map((name, index) => <Button key={name} type="button" size="sm" variant={index === tab ? 'secondary' : 'ghost'}
+          aria-pressed={index === tab} onClick={() => setTab(index)}>{name}</Button>)}
+      </div>
+      {panel === 'templates' && tab === 0 ? <EmptyDropArea title="Master template library unavailable" description="Template listing and upload are not connected in Vitis." />
+        : <DkmEmptyTable columns={PANEL_COLUMNS[panel]}>
+          {panel === 'knowledge' ? <BrainCircuit className="size-6 text-muted-foreground" aria-hidden />
+            : panel === 'explainers' ? <Bot className="size-6 text-muted-foreground" aria-hidden />
+              : panel === 'meetings' ? <StickyNote className="size-6 text-muted-foreground" aria-hidden />
+                : <ClipboardList className="size-6 text-muted-foreground" aria-hidden />}
+          <p role="status" className="text-sm font-medium text-muted-foreground">{PAGE_TABS[panel][tab]} unavailable</p>
+          <p className="text-xs text-muted-foreground">No data has been loaded for this view.</p>
+        </DkmEmptyTable>}
+    </>}
+    {panel === 'versioning' && <div className={cn('flex min-h-40 flex-1 gap-3', mobile && 'flex-col')}>
+      <div className={cn('flex shrink-0 flex-col overflow-hidden rounded-xl border border-border/40 bg-muted/25', mobile ? 'w-full' : 'w-[300px] max-w-[40%]')}>
+        <div className="border-b border-border/40 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Documents on loaded page</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-2">
+          {docs.length ? docs.map(doc => <Button key={doc.id} type="button" size="sm" variant={selected === doc.id ? 'secondary' : 'ghost'}
+            aria-pressed={selected === doc.id} className="w-full justify-start" onClick={() => setSelected(doc.id)}>
+            <FileText className="size-4 shrink-0" aria-hidden /><span className="truncate">{doc.title}</span>
+          </Button>) : <p className="px-3 py-6 text-center text-xs text-muted-foreground">No loaded documents to display.</p>}
         </div>
-      </>}
-      {panel === 'templates' && <EmptyDropArea title="No master templates to show while the service is unavailable"
-        description="Template uploads are not available in Vitis." />}
-      {panel === 'explainers' && (
-        <div className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
-          No assistants to show while the service is unavailable.
-        </div>
-      )}
-      {panel === 'versioning' && (
-        <div className={cn('flex min-h-40 flex-1 gap-3', mobile && 'flex-col')}>
-          <div className={cn('flex shrink-0 flex-col overflow-hidden rounded-xl border border-border/40 bg-muted/25',
-            mobile ? 'w-full' : 'w-[300px] max-w-[40%]')}>
-            <div className="border-b border-border/40 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Documents</div>
-            <p className="px-3 py-8 text-center text-xs text-muted-foreground">No documents to show.</p>
-          </div>
-          <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-border/40 p-4 text-center">
-            <History className="mb-2 h-8 w-8 text-muted-foreground/60" aria-hidden="true" />
-            <p className="text-sm font-semibold text-foreground">No revisions to show</p>
-            <p className="mt-1 text-xs text-muted-foreground">The revision timeline is unavailable.</p>
-          </div>
-        </div>
-      )}
-      {panel === 'artifacts' && (
-        <DkmEmptyTable columns={['Document', 'Linked to', 'Why linked', 'Updated']}>
-          <Link2 className="h-6 w-6 text-muted-foreground/70" aria-hidden="true" />
-          <p className="text-sm font-medium text-muted-foreground">No work links to show</p>
-        </DkmEmptyTable>
-      )}
-      {panel === 'meetings' && (
-        <DkmEmptyTable columns={['Meeting', 'Context', 'Outcomes', 'Date']}>
-          <StickyNote className="h-6 w-6 text-muted-foreground/70" aria-hidden="true" />
-          <p className="text-sm font-medium text-muted-foreground">No meeting notes to show</p>
-        </DkmEmptyTable>
-      )}
-      {panel === 'activity' && (
-        <div className="flex min-h-40 flex-1 items-center justify-center p-6">
-          <div className="w-full max-w-md rounded-2xl border border-border/60 bg-card/85 px-8 py-10 text-center shadow-[0_22px_55px_-18px_rgba(15,23,42,0.12)]">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl bg-muted/80 ring-1 ring-border/70">
-              <ClipboardList className="h-7 w-7 text-muted-foreground" aria-hidden="true" />
-            </div>
-            <p className="mt-5 text-lg font-semibold tracking-tight">No activity to show</p>
-            <p className="mt-2 text-sm text-muted-foreground">The audit stream is unavailable.</p>
-          </div>
-        </div>
-      )}
-      {panel === 'overview' && (
-        <div className={cn('grid flex-1 gap-3', mobile ? 'grid-cols-1' : 'grid-cols-2')}>
-          {['Readiness signal across governance dimensions', 'Asset composition by content type',
-            'Where knowledge drops off in usage', 'Growth signals over time',
-            'Underutilized knowledge detection', 'Linked vs not linked by type'].map(title => (
-            <Card key={title} className="min-h-20 rounded-xl border-border/40 bg-background/60 p-4">
-              <h3 className="text-sm font-semibold">{title}</h3>
-              <p className="mt-2 text-xs text-muted-foreground">Data unavailable</p>
-            </Card>
-          ))}
-        </div>
-      )}
-    </div>
-  )
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-3 rounded-xl border border-border/40 p-4">
+        <h3 className="flex items-center gap-2 text-sm font-semibold"><History className="size-4" aria-hidden />Revision timeline</h3>
+        {current && <MetadataRows rows={[[ 'Document', current.title ], [ 'Current version', current.current_version_no ], ['Last updated', formatMetadataDate(current.updated_date)]]} />}
+        <p className="text-xs text-muted-foreground">Previous revisions and comparisons are unavailable. Current version is repository metadata only.</p>
+        <div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" disabled>Compare revisions</Button><Button type="button" size="sm" variant="outline" disabled>Restore version</Button></div>
+      </div>
+    </div>}
+    {panel === 'artifacts' && (links.length ? <div className="min-w-0 overflow-x-auto rounded-xl border border-border/50">
+      <table className="w-full border-collapse text-left text-sm">
+        <caption className="sr-only">Links in authorized document metadata on the loaded repository page</caption>
+        <thead className="border-b bg-muted/45 text-xs text-muted-foreground"><tr><th className="p-3">Document</th><th className="p-3">Linked to</th><th className="p-3">Link type</th></tr></thead>
+        <tbody>{links.map(({ doc, link }, index) => <tr key={JSON.stringify([doc.id, index])} className="border-b border-border/50">
+          <td className="break-words p-3">{doc.title}</td><td className="break-words p-3">{link.linked_entity_name || 'Name unavailable'}</td>
+          <td className="p-3">{humanizeCode(link.link_type_code)}</td>
+        </tr>)}</tbody>
+      </table>
+    </div> : <DkmEmptyTable columns={['Document', 'Linked to', 'Link type']}>
+      <Link2 className="size-6 text-muted-foreground" aria-hidden /><p className="text-sm text-muted-foreground">No links available in the loaded document metadata.</p>
+    </DkmEmptyTable>)}
+    {panel === 'overview' && <div className={cn('grid flex-1 gap-3', mobile ? 'grid-cols-1' : 'grid-cols-2')}>
+      <Card className="min-h-24 rounded-xl border-border/40 bg-background/60 p-4">
+        <h3 className="text-sm font-semibold">Document status on this page</h3>
+        {statusCounts.size ? <dl className="mt-3 space-y-1 text-xs">{[...statusCounts].map(([status, count]) => <div key={status} className="flex justify-between gap-2"><dt>{status}</dt><dd>{count}</dd></div>)}</dl>
+          : <p className="mt-2 text-xs text-muted-foreground">No page data available</p>}
+      </Card>
+      {['Readiness signal across governance dimensions', 'Asset composition by content type',
+        'Where knowledge drops off in usage', 'Growth signals over time', 'Underutilized knowledge detection', 'Linked vs not linked by type'].map(title => (
+        <Card key={title} className="min-h-20 rounded-xl border-border/40 bg-background/60 p-4">
+          <h3 className="text-sm font-semibold">{title}</h3>
+          <p className="mt-2 text-xs text-muted-foreground">Workspace metric unavailable</p>
+        </Card>
+      ))}
+    </div>}
+  </div>
 }
 
 function RepositoryState({ icon, title, description }: { icon: ReactNode; title: string; description: string }) {
@@ -1036,9 +1110,19 @@ function MetadataDrawer({ doc, close }: { doc: DocumentResponse; close: () => vo
             {doc.tags?.length ? <div className="mt-2 flex flex-wrap gap-2">{doc.tags.map((tag, index) => <Badge className={neutralChip} key={index} variant="outline">{tag}</Badge>)}</div>
               : <p className="mt-2 text-xs text-muted-foreground">No tags.</p>}
           </section>
-        </div> : <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
-          {index === 1 ? 'Version history is not connected.' : 'Document activity is not connected.'}
-        </p>}
+        </div> : index === 1 ? <div className="space-y-3">
+          <MetadataSection title="Current version">
+            <MetadataRows rows={[[ 'Version', item.version ], ['Updated', formatMetadataDate(doc.updated_date)]]} />
+          </MetadataSection>
+          <MetadataSection title="Revision timeline">
+            <p className="text-xs text-muted-foreground">Version history is unavailable.</p>
+            <div className="mt-2 flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" disabled>Compare</Button>
+              <Button type="button" size="sm" variant="outline" disabled>Restore</Button></div>
+          </MetadataSection>
+        </div> : <MetadataSection title="Activity & audit">
+          <p className="text-xs text-muted-foreground">The audit feed is unavailable. Repository dates are not an audit trail.</p>
+          <MetadataRows rows={[[ 'Created', formatMetadataDate(doc.created_date) ], ['Updated', formatMetadataDate(doc.updated_date)]]} />
+        </MetadataSection>}
       </div>)}
     </div>
     <footer className={cn('shrink-0 space-y-2 border-t border-border bg-background/95 px-5 py-4 backdrop-blur-sm',
