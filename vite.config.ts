@@ -1,10 +1,16 @@
 ﻿import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { readBuildMetadata, versionJsonPlugin } from './build-metadata.mjs'
 import path from 'path'
+
+const buildMetadata = readBuildMetadata(__dirname)
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  define: {
+    __APP_BUILD_METADATA__: JSON.stringify(buildMetadata),
+  },
+  plugins: [react(), versionJsonPlugin(buildMetadata)],
   server: {
     host: '0.0.0.0',
     port: 5182,
