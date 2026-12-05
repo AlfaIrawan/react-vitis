@@ -6,6 +6,9 @@ import { SortableContext, rectSortingStrategy } from '@dnd-kit/sortable'
 import {
   BookOpenText,
   BrainCircuit,
+  ChevronRight,
+  Folder,
+  FolderOpen,
   FileStack,
   FileType,
   GitBranch,
@@ -19,6 +22,8 @@ import { Badge } from '@/components/ui/badge'
 import { Select } from '@/components/ui/select'
 import { EnterpriseSortableHeaderCell } from '@/components/enterprise/EnterpriseSortableHeaderCell'
 import { useEnterpriseSortableColumns } from '@/components/enterprise/useEnterpriseSortableColumns'
+import { getEnterpriseGroupTint } from '@/components/enterprise/enterpriseTableGroupTint'
+import { DKM_GROUP_OPTIONS, groupDkmRows, type DkmGroupMode } from '../lib/repositoryControls'
 import { cn } from '@/lib/utils'
 import {
   PROJECT_LIST_FIRST_COLUMN_TINT_BODY_CLASS,
@@ -88,7 +93,7 @@ function repositoryColumnValue(item: RepositoryItem, key: RepositoryColumnKey): 
     case 'status':
       return item.status
     case 'kb':
-      return ''
+      return item.kbProgress?.progress.toString() ?? ''
     case 'access':
       return item.accessScope
   }
@@ -177,6 +182,7 @@ export function DocumentRepositoryPaginationControls({
 type DocumentRepositoryTableViewProps = {
   items: RepositoryItem[]
   columns?: RepositoryTableColumns
+  groupBy?: DkmGroupMode | null
   groupLabel?: (item: RepositoryItem) => string
   emptyContent?: ReactNode
   showKbProgressColumn?: boolean
@@ -211,6 +217,7 @@ type DocumentRepositoryTableViewProps = {
 export function DocumentRepositoryTableView({
   items,
   columns,
+  groupBy,
   groupLabel,
   emptyContent,
   showKbProgressColumn = true,
@@ -268,14 +275,11 @@ export function DocumentRepositoryTableView({
       return dir === 'asc' ? compared : -compared
     })
   }, [isProjectListVariant, items, repositorySort])
-  const groups = new Map<string, RepositoryItem[]>()
-  for (const item of repositoryRows) {
-    const label = groupLabel?.(item) ?? ''
-    const existing = groups.get(label)
-    if (existing) existing.push(item)
-    else groups.set(label, [item])
-  }
-  const visibleIds = repositoryRows.map(item => item.id)
+  const groups = groupDkmRows(repositoryRows, groupLabel ?? (() => ''))
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
+  const groupHeading = DKM_GROUP_OPTIONS.find(option => option.key === groupBy)?.label
+  const groupKey = (label: string) => `${groupBy}:${label}`
+  const visibleIds = groups.flatMap(([label, rows]) => collapsed.has(groupKey(label)) ? [] : rows.map(row => row.id))
   const columnCount = repositoryColumns.visibleColumnOrder.length + (rowSelection ? 1 : 0)
   const table = (
     <table
@@ -375,62 +379,80 @@ export function DocumentRepositoryTableView({
             </td>
           </tr>
         ) : !isProjectListVariant ? (
-          [...groups].map(([label, group]) => <Fragment key={label}>
-            {label && <tr><th colSpan={columnCount} scope="rowgroup"
-              className="border-y border-border/45 bg-muted/55 px-3 py-2 text-left text-xs font-semibold">{label}
-              <span className="ml-2 text-muted-foreground">{group.length}</span>
-            </th></tr>}
-            {group.map((item) => {
-            const generated = isKbGenerated?.(item) ?? false
-            const progress = generated ? 100 : 0
-            return (
-              <tr
-                key={item.id}
-                className={cn("group transition-colors", rowSelection?.selectedIds.includes(item.id) && "bg-primary/5")}
-                onContextMenu={
-                  onRowContextMenu
-                    ? (event) => {
-                        event.preventDefault()
-                        onRowContextMenu(event, item)
-                      }
-                    : undefined
-                }
-              >
-                {rowSelection && <td className="border-b border-border/40 px-2 py-2 text-center align-top">
-                  <input type="checkbox" aria-label={`Select ${item.displayName || item.name}`} checked={rowSelection.selectedIds.includes(item.id)}
-                    onChange={() => rowSelection.onToggleRowSelection(item.id)} />
-                </td>}
-                {repositoryColumns.visibleColumnOrder.map((key) => {
-                  const isFirst = repositoryColumns.isFirstColumn(key)
-                  return (
-                    <td
-                      key={key}
-                      className={cn(
-                        REPOSITORY_BODY_CELL_CLASS,
-                        isFirst && repositoryColumns.firstColumnTintBodyClass,
-                        isFirst && repositoryColumns.freezeFirstColumn && repositoryColumns.frozenColumnBodyClass,
-                        key === 'type' && 'max-w-[8.5rem] whitespace-normal leading-4 text-foreground',
-                        key === 'kb' && showDetailKb && (kbProgressUnavailable ? 'min-w-[130px]' : 'min-w-[300px]'),
-                      )}
-                    >
-                      {key === 'kb' && kbProgressUnavailable ? <span className="text-[11px] text-muted-foreground">Not connected</span> : renderRepositoryColumnCell({
-                        item,
-                        key,
-                        showTags,
-                        showDetailKb,
-                        generated,
-                        progress,
-                        onDocumentClick,
-                        onVersionClick,
-                        rowAction,
-                      })}
-                    </td>
-                  )
-                })}
-              </tr>
-            )
-            })}
-          </Fragment>)
+          groups.map(([label, group]) => {
+            const key = groupKey(label)
+            const tint = groupBy && label ? getEnterpriseGroupTint(groupBy, label) : undefined
+            const expanded = !collapsed.has(key)
+            return <Fragment key={key}>
+              {label && <tr><td colSpan={columnCount}
+                className={cn('border-y border-border/45 px-3 py-1 text-xs font-semibold text-muted-foreground', tint?.first)}>
+                <button type="button" aria-expanded={expanded}
+                  className="sticky left-0 inline-flex items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-background/60"
+                  onClick={() => setCollapsed(current => {
+                    const next = new Set(current)
+                    if (next.has(key)) next.delete(key)
+                    else next.add(key)
+                    return next
+                  })}>
+                  {expanded ? <FolderOpen className="size-3.5" aria-hidden /> : <Folder className="size-3.5" aria-hidden />}
+                  {groupHeading ? `${groupHeading}: ${label}` : label}
+                  <ChevronRight className={cn('size-3.5 transition-transform', expanded && 'rotate-90')} aria-hidden />
+                </button>
+              </td></tr>}
+              {expanded && group.map((item) => {
+                const generated = isKbGenerated?.(item) ?? false
+                const progress = generated ? 100 : 0
+                return (
+                  <tr
+                    key={item.id}
+                    className={cn("group transition-colors", rowSelection?.selectedIds.includes(item.id) ? "bg-primary/5" : tint?.row)}
+                    onContextMenu={
+                      onRowContextMenu
+                        ? (event) => {
+                            event.preventDefault()
+                            onRowContextMenu(event, item)
+                          }
+                        : undefined
+                    }
+                  >
+                    {rowSelection && <td className="border-b border-border/40 px-2 py-2 text-center align-top">
+                      <input type="checkbox" aria-label={`Select ${item.displayName || item.name}`} checked={rowSelection.selectedIds.includes(item.id)}
+                        onChange={() => rowSelection.onToggleRowSelection(item.id)} />
+                    </td>}
+                    {repositoryColumns.visibleColumnOrder.map((key) => {
+                      const isFirst = repositoryColumns.isFirstColumn(key)
+                      return (
+                        <td
+                          key={key}
+                          className={cn(
+                            REPOSITORY_BODY_CELL_CLASS,
+                            isFirst && (tint?.first ?? repositoryColumns.firstColumnTintBodyClass),
+                            isFirst && repositoryColumns.freezeFirstColumn && (tint ? "sticky left-0 z-10" : repositoryColumns.frozenColumnBodyClass),
+                            key === 'type' && 'max-w-[8.5rem] whitespace-normal leading-4 text-foreground',
+                            key === 'kb' && showDetailKb && (kbProgressUnavailable && !item.kbProgress ? 'min-w-[130px]' : 'min-w-[300px]'),
+                          )}
+                        >
+                          {key === 'kb' && item.kbProgress ? <RepositoryKbProgress {...item.kbProgress} />
+                            : key === 'kb' && kbProgressUnavailable ? <span className="text-[11px] text-muted-foreground">Not connected</span>
+                            : renderRepositoryColumnCell({
+                              item,
+                              key,
+                              showTags,
+                              showDetailKb,
+                              generated,
+                              progress,
+                              onDocumentClick,
+                              onVersionClick,
+                              rowAction,
+                            })}
+                        </td>
+                      )
+                    })}
+                  </tr>
+                )
+              })}
+            </Fragment>
+          })
         ) : (
           items.map((item) => {
             const generated = isKbGenerated?.(item) ?? false
@@ -755,6 +777,16 @@ function renderRepositoryColumnCell({
         </Badge>
       )
   }
+}
+
+function RepositoryKbProgress({ status, progress }: NonNullable<RepositoryItem['kbProgress']>) {
+  return <div className="min-w-32 space-y-1">
+    <div role="progressbar" aria-label="KB progress" aria-valuenow={progress} aria-valuetext={`${status}, ${progress}%`}
+      className="h-1.5 overflow-hidden rounded-full bg-slate-200/80 dark:bg-muted">
+      <div className="h-full rounded-full bg-blue-600" style={{ width: `${progress}%` }} />
+    </div>
+    <p className="text-[11px] text-muted-foreground">{status} <span className="font-semibold tabular-nums">{progress}%</span></p>
+  </div>
 }
 
 function DocumentCellContent({ item, compact = false, showTags = true }: { item: RepositoryItem; compact?: boolean; showTags?: boolean }) {

@@ -57,6 +57,7 @@ type DocumentRepositoryExplorerViewProps = {
   onFolderDrop: (event: DragEvent, folderId: string) => void
   groupByType?: boolean
   groupByLabel?: boolean
+  groupMode?: string
   groupHeading?: string
   showSelection?: boolean
   selectedIds?: string[]
@@ -216,6 +217,7 @@ export function DocumentRepositoryExplorerView({
   groupByType = false,
   groupByLabel = false,
   groupHeading = 'Type',
+  groupMode = 'type',
   showSelection = false,
   selectedIds = [],
   onToggleRowSelection,
@@ -353,7 +355,7 @@ export function DocumentRepositoryExplorerView({
           {groups.map((group) => {
             const grouped = Boolean(group.label)
             const isCollapsed = grouped && collapsed.has(group.label)
-            const groupTint = grouped ? getEnterpriseGroupTint('type', group.label) : null
+            const groupTint = grouped ? getEnterpriseGroupTint(groupMode, group.label) : null
             return (
               <ExplorerGroup
                 key={group.label || 'all'}
@@ -490,10 +492,10 @@ function ExplorerGroup({
     <>
       {label ? (
       <tr>
-        <td colSpan={colSpan} className={cn('px-3 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground', groupTint?.first)}>
+        <td colSpan={colSpan} className={cn('border-y border-border/45 px-3 py-1 text-xs font-semibold text-muted-foreground', groupTint?.first)}>
           <button
             type="button"
-            className="inline-flex items-center gap-2 rounded-md px-1 py-1 text-left transition-colors hover:bg-background/60"
+            className="sticky left-0 inline-flex items-center gap-2 rounded-md px-1 py-1 text-left transition-colors hover:bg-background/60"
             aria-expanded={!collapsed}
             onClick={onToggle}
           >

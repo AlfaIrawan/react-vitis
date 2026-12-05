@@ -75,33 +75,78 @@ export function summarizeDkmPageFolders(documents: readonly DkmPageDocument[]) {
   return folders
 }
 
-type DkmMetric = { value: number | null; days: number[] | null; label: string; scope: string }
+export const DKM_GROUP_OPTIONS = [
+  { key: 'type', label: 'Type' },
+  { key: 'capability', label: 'Capability' },
+  { key: 'status', label: 'Status' },
+  { key: 'folder', label: 'Folder' },
+] as const
 
-/** Never mix page-level measurements with counts or trends for the whole workspace. */
-export function buildRepositoryMetrics(total: number | null, snapshot: {
-  data: { items: readonly DkmPageDocument[] }
-  at: number
-} | null): DkmMetric[] {
-  const docs = snapshot?.data.items ?? []
-  const unavailable = (label: string): DkmMetric => ({ value: null, days: null, label, scope: '—' })
-  const measuredPage = (value: number, label: string, days: number[] | null = null): DkmMetric =>
-    snapshot ? { value, days, label, scope: 'Page' } : unavailable('Not verified')
-  const linked = docs.filter(doc => doc.context_links.some(link => isDkmWorkLink(link.link_type_code)))
-  const recent = snapshot ? docs.filter(doc => isDkmRecentlyUpdated(doc, snapshot.at)) : []
-  const days = snapshot ? Array.from({ length: 7 }, (_, index) => {
-    const end = snapshot.at - (6 - index) * DKM_RECENT_WINDOW_MS / 7
-    const start = end - DKM_RECENT_WINDOW_MS / 7
-    return recent.filter(doc => {
-      const date = Date.parse(doc.updated_date || doc.created_date)
-      return date > start && date <= end
-    }).length
-  }) : null
+export type DkmGroupMode = (typeof DKM_GROUP_OPTIONS)[number]['key']
+
+export function groupDkmRows<T>(rows: readonly T[], labelFor: (row: T) => string) {
+  const groups = new Map<string, T[]>()
+  for (const row of rows) {
+    const label = labelFor(row)
+    const group = groups.get(label)
+    if (group) group.push(row)
+    else groups.set(label, [row])
+  }
+  return [...groups].sort(([a], [b]) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+}
+
+const SUMMARY_FIELDS = [
+  'active_templates', 'knowledge_assets', 'linked_artifacts', 'meeting_notes', 'recently_updated', 'library_health',
+] as const
+
+export type DkmWorkspaceSummary = Partial<Record<(typeof SUMMARY_FIELDS)[number], number>> & {
+  recent_daily_counts?: number[]
+}
+
+function count(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
+}
+
+/** Accept optional aggregates from the authorized workspace response, including measured zeros. */
+export function readDkmWorkspaceSummary(input: unknown): DkmWorkspaceSummary | undefined {
+  if (!input || typeof input !== 'object') return undefined
+  const raw = input as Record<string, unknown>
+  const summary: DkmWorkspaceSummary = {}
+  for (const field of SUMMARY_FIELDS) {
+    const value = count(raw[field])
+    if (value !== undefined && (field !== 'library_health' || value <= 100)) summary[field] = value
+  }
+  const days = raw.recent_daily_counts
+  if (summary.recently_updated !== undefined && Array.isArray(days) && days.length === 7 &&
+      days.every(value => count(value) !== undefined) &&
+      days.reduce((sum, value) => sum + value, 0) === summary.recently_updated) {
+    summary.recent_daily_counts = days
+  }
+  return summary
+}
+
+export function readDkmKbProgress(input: unknown) {
+  if (!input || typeof input !== 'object') return undefined
+  const { progress, status } = input as Record<string, unknown>
+  if (typeof progress !== 'number' || !Number.isFinite(progress) || progress < 0 || progress > 100 ||
+      typeof status !== 'string' || !status.trim()) return undefined
+  return { progress, status: status.trim() }
+}
+
+export type DkmDocumentList = import('@/lib/api/documentKnowledgeApi').DocumentListResponse & {
+  summary?: DkmWorkspaceSummary
+}
+
+type DkmMetric = { value: number | null; days: number[] | null; label: string }
+
+export function buildRepositoryMetrics(data: Pick<DkmDocumentList, 'total' | 'summary'> | null): DkmMetric[] {
+  const summary = data?.summary
   return [
-    total === null ? unavailable('Not verified') : { value: total, days: total === 0 ? [0, 0, 0, 0, 0, 0, 0] : null, label: 'Selected workspace', scope: 'Total' },
-    unavailable('Template service unavailable'),
-    unavailable('Knowledge Base unavailable'),
-    measuredPage(linked.length, 'Documents linked to work'),
-    unavailable('Meeting notes unavailable'),
-    measuredPage(recent.length, 'Updated in the last 7 days', days),
+    { value: data?.total ?? null, days: null, label: 'Selected workspace' },
+    { value: summary?.active_templates ?? null, days: null, label: 'Active in this workspace' },
+    { value: summary?.knowledge_assets ?? null, days: null, label: 'From knowledge base service' },
+    { value: summary?.linked_artifacts ?? null, days: null, label: 'Documents linked to work' },
+    { value: summary?.meeting_notes ?? null, days: null, label: 'Notes in this workspace' },
+    { value: summary?.recently_updated ?? null, days: summary?.recent_daily_counts ?? null, label: 'Updated in the last 7 days' },
   ]
 }

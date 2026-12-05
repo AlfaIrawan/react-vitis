@@ -1,6 +1,8 @@
 import { ensureFreshSession, getSession } from '@/auth/authService'
 import { requireVitisWorkspace, useVitisWorkspace } from '@/auth/vitisWorkspace'
-import type { DocumentListResponse, DocumentResponse } from '@/lib/api/documentKnowledgeApi'
+import type { DocumentResponse } from '@/lib/api/documentKnowledgeApi'
+
+import { readDkmWorkspaceSummary, type DkmDocumentList } from './repositoryControls'
 
 const EXPECTED_BASE = '/api/document-knowledge/v1'
 const PAGE_SIZES = new Set([5, 10, 15, 25])
@@ -33,7 +35,7 @@ function validDocument(value: unknown, workspaceId: string): value is DocumentRe
 
 export async function listVitisWorkspaceDocuments(
   requested: string, page: number, signal?: AbortSignal, pageSize = 10,
-): Promise<DocumentListResponse> {
+): Promise<DkmDocumentList> {
   if (!vitisDkmReadConfigured()) throw new Error('Repository service is not configured.')
   const workspaceId = requireVitisWorkspace(requested)
   const subjectId = useVitisWorkspace.getState().subjectId
@@ -50,11 +52,11 @@ export async function listVitisWorkspaceDocuments(
     requireVitisWorkspace(workspaceId) !== workspaceId) throw new Error('The active workspace changed.')
   if (response.status === 401 || response.status === 403) throw new Error('Workspace repository access could not be verified.')
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error('Workspace documents could not be loaded.')
-  const body: Partial<DocumentListResponse> = (await response.json()) ?? {}
+  const body: Partial<DkmDocumentList> = (await response.json()) ?? {}
   if (!Array.isArray(body.items) || !Number.isSafeInteger(body.total) || typeof body.total !== 'number' ||
     body.page !== page || body.page_size !== pageSize || body.total < body.items.length || body.items.length > pageSize ||
     !body.items.every(item => validDocument(item, workspaceId))) throw new Error('Invalid workspace repository response.')
   if (getSession()?.user.id !== subjectId || useVitisWorkspace.getState().workspaceId !== workspaceId ||
     requireVitisWorkspace(workspaceId) !== workspaceId) throw new Error('The active workspace changed.')
-  return { items: body.items, total: body.total, page, page_size: pageSize }
+  return { items: body.items, total: body.total, page, page_size: pageSize, summary: readDkmWorkspaceSummary(body.summary) }
 }

@@ -1,5 +1,6 @@
 import type { DocumentResponse } from '@/lib/api/documentKnowledgeApi'
-import { getExplorerFileTypeLabel } from '../fileTypeIcon'
+import { getExplorerFileTypeLabel } from '../fileTypeIcon.ts'
+import { readDkmKbProgress } from './repositoryControls.ts'
 
 export const UNIDENTIFIED_PROJECT_LABEL = 'Unidentified Project'
 
@@ -13,6 +14,7 @@ export type RepositoryItem = {
   capability: string
   linkedContext: string
   owner: string
+  kbProgress?: ReturnType<typeof readDkmKbProgress>
   version: string
   documentVersion: number
   status: string
@@ -86,7 +88,7 @@ export function mapDocumentToRepositoryItem(doc: DocumentResponse, projectName: 
   const filePropertiesAuthor = (doc.metadata?.file_properties as { author?: unknown } | undefined)?.author
   const documentAuthor =
     typeof filePropertiesAuthor === 'string' && filePropertiesAuthor.trim() ? filePropertiesAuthor.trim() : null
-  const ownerFromMetadata = typeof doc.metadata?.owner_name === 'string' ? doc.metadata.owner_name : null
+  const ownerFromMetadata = typeof doc.metadata?.owner_name === 'string' ? doc.metadata.owner_name.trim() : null
   const storageProjectId =
     typeof doc.metadata?.storage_project_id === 'string' && doc.metadata.storage_project_id.trim()
       ? doc.metadata.storage_project_id.trim()
@@ -109,11 +111,12 @@ export function mapDocumentToRepositoryItem(doc: DocumentResponse, projectName: 
     id: doc.id,
     name: doc.title,
     fileName: resolvedFileName,
-    type: getExplorerFileTypeLabel(resolvedFileName),
+    type: doc.document_type_code.trim() ? humanizeCode(doc.document_type_code) : getExplorerFileTypeLabel(resolvedFileName),
     capabilityCode: doc.capability_code ?? null,
     capability: ({ ktp: 'KTP', kartu_keluarga: 'Kartu Keluarga', brd: 'BRD', fsd: 'FSD', tsd: 'TSD' } as Record<string, string>)[doc.capability_code ?? ''] ?? humanizeCode(doc.capability_code),
     linkedContext,
-    owner: documentAuthor || ownerFromMetadata || 'system',
+    owner: ownerFromMetadata || documentAuthor || '—',
+    kbProgress: readDkmKbProgress(doc.metadata.kb_progress),
     version: typeof doc.metadata.document_version_label === 'string' && doc.metadata.document_version_label.trim()
       ? doc.metadata.document_version_label.trim()
       : doc.current_version_no > 0 ? `v${doc.current_version_no}` : '—',
