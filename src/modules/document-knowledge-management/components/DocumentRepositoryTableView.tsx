@@ -1,4 +1,6 @@
-import { useMemo, useState, type MouseEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { getUiLayoutViewportSize, visualPxToLayoutPx } from '@/lib/uiScale'
 import { DndContext } from '@dnd-kit/core'
 import { SortableContext, rectSortingStrategy } from '@dnd-kit/sortable'
 import {
@@ -59,7 +61,8 @@ const PROJECT_LIST_DOCS_HEADERS = [
   { key: 'access', label: 'Access', icon: Lock, colClass: 'w-[7%]' },
 ] as const
 
-type RepositoryColumnKey = (typeof PROJECT_LIST_DOCS_HEADERS)[number]['key']
+export type RepositoryColumnKey = (typeof PROJECT_LIST_DOCS_HEADERS)[number]['key']
+export type RepositoryTableColumns = ReturnType<typeof useEnterpriseSortableColumns<RepositoryColumnKey>>
 
 const REPOSITORY_HEADER_BY_KEY = Object.fromEntries(
   PROJECT_LIST_DOCS_HEADERS.map((header) => [header.key, header]),
@@ -173,6 +176,9 @@ export function DocumentRepositoryPaginationControls({
 
 type DocumentRepositoryTableViewProps = {
   items: RepositoryItem[]
+  columns?: RepositoryTableColumns
+  groupLabel?: (item: RepositoryItem) => string
+  emptyContent?: ReactNode
   showKbProgressColumn?: boolean
   /** Show an unavailable indicator instead of treating missing KB integration as an idle job. */
   kbProgressUnavailable?: boolean
@@ -204,6 +210,9 @@ type DocumentRepositoryTableViewProps = {
 
 export function DocumentRepositoryTableView({
   items,
+  columns,
+  groupLabel,
+  emptyContent,
   showKbProgressColumn = true,
   kbProgressUnavailable = false,
   loading = false,
@@ -228,7 +237,7 @@ export function DocumentRepositoryTableView({
   const showLinked = !hidden.has('linked')
   const showAccess = !hidden.has('access')
   const showDetailKb = !isProjectListVariant || kbLayout === 'detail'
-  const repositoryColumns = useEnterpriseSortableColumns<RepositoryColumnKey>({
+  const internalColumns = useEnterpriseSortableColumns<RepositoryColumnKey>({
     initialOrder: PROJECT_LIST_DOCS_HEADERS.map((header) => header.key),
     pinnedFirstKey: 'document',
     initialHiddenColumns: [
@@ -237,6 +246,7 @@ export function DocumentRepositoryTableView({
     ],
     hasSelectionColumn: Boolean(rowSelection),
   })
+  const repositoryColumns = columns ?? internalColumns
   const [repositorySort, setRepositorySort] = useState<{ key: RepositoryColumnKey; dir: 'asc' | 'desc' } | null>(null)
   const toggleRepositorySort = (key: RepositoryColumnKey) => {
     setRepositorySort((current) => {
@@ -258,7 +268,15 @@ export function DocumentRepositoryTableView({
       return dir === 'asc' ? compared : -compared
     })
   }, [isProjectListVariant, items, repositorySort])
+  const groups = new Map<string, RepositoryItem[]>()
+  for (const item of repositoryRows) {
+    const label = groupLabel?.(item) ?? ''
+    const existing = groups.get(label)
+    if (existing) existing.push(item)
+    else groups.set(label, [item])
+  }
   const visibleIds = repositoryRows.map(item => item.id)
+  const columnCount = repositoryColumns.visibleColumnOrder.length + (rowSelection ? 1 : 0)
   const table = (
     <table
       ref={isProjectListVariant ? undefined : repositoryColumns.tableRef}
@@ -330,9 +348,8 @@ export function DocumentRepositoryTableView({
                     firstColumnTintClass={repositoryColumns.firstColumnTintHeaderClass}
                     isResizing={repositoryColumns.resizingKey === key}
                     onBeginResize={repositoryColumns.beginColumnResize}
-                    onContextMenu={(event, columnKey) =>
-                      repositoryColumns.setHeaderContextMenu({ x: event.clientX, y: event.clientY, columnKey })
-                    }
+                    onContextMenu={columns ? (event, columnKey) =>
+                      repositoryColumns.setHeaderContextMenu({ x: event.clientX, y: event.clientY, columnKey }) : () => undefined}
                   />
                 )
               })}
@@ -352,13 +369,18 @@ export function DocumentRepositoryTableView({
           <tr>
             <td
               colSpan={isProjectListVariant ? visibleHeaders.length : repositoryColumns.visibleColumnOrder.length + (rowSelection ? 1 : 0)}
-              className="px-6 py-16 text-center text-sm text-muted-foreground"
+              className={cn("text-center text-sm text-muted-foreground", emptyContent ? "p-2" : "px-6 py-16")}
             >
-              {emptyMessage}
+              {emptyContent ?? emptyMessage}
             </td>
           </tr>
         ) : !isProjectListVariant ? (
-          repositoryRows.map((item) => {
+          [...groups].map(([label, group]) => <Fragment key={label}>
+            {label && <tr><th colSpan={columnCount} scope="rowgroup"
+              className="border-y border-border/45 bg-muted/55 px-3 py-2 text-left text-xs font-semibold">{label}
+              <span className="ml-2 text-muted-foreground">{group.length}</span>
+            </th></tr>}
+            {group.map((item) => {
             const generated = isKbGenerated?.(item) ?? false
             const progress = generated ? 100 : 0
             return (
@@ -407,7 +429,8 @@ export function DocumentRepositoryTableView({
                 })}
               </tr>
             )
-          })
+            })}
+          </Fragment>)
         ) : (
           items.map((item) => {
             const generated = isKbGenerated?.(item) ?? false
@@ -570,8 +593,55 @@ export function DocumentRepositoryTableView({
   return (
     <DndContext sensors={repositoryColumns.dndSensors} onDragEnd={repositoryColumns.handleColumnDragEnd}>
       {table}
+      {columns?.headerContextMenu && <RepositoryHeaderMenu key={JSON.stringify(columns.headerContextMenu)} columns={columns} />}
     </DndContext>
   )
+}
+
+function RepositoryHeaderMenu({ columns }: { columns: RepositoryTableColumns }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const setMenu = columns.setHeaderContextMenu
+  const menu = columns.headerContextMenu
+  useEffect(() => {
+    const previouslyFocused = document.activeElement
+    const node = ref.current
+    node?.querySelector('button')?.focus({ preventScroll: true })
+    const close = () => setMenu(null)
+    const onOutside = (event: PointerEvent) => {
+      if (!node?.contains(event.target as Node)) close()
+    }
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+    }
+    window.addEventListener('pointerdown', onOutside)
+    window.addEventListener('keydown', onEscape, true)
+    window.addEventListener('resize', close)
+    return () => {
+      window.removeEventListener('pointerdown', onOutside)
+      window.removeEventListener('keydown', onEscape, true)
+      window.removeEventListener('resize', close)
+      if (previouslyFocused instanceof HTMLElement && previouslyFocused.isConnected
+        && node?.contains(document.activeElement)) previouslyFocused.focus({ preventScroll: true })
+    }
+  }, [setMenu])
+  if (!menu) return null
+  const viewport = getUiLayoutViewportSize()
+  const w = Math.min(228, Math.max(160, viewport.width - 16))
+  const x = Math.max(8, Math.min(visualPxToLayoutPx(menu.x), viewport.width - w - 8))
+  const y = Math.max(8, Math.min(visualPxToLayoutPx(menu.y), viewport.height - 155))
+  const action = (callback: () => void) => { callback(); setMenu(null) }
+  const actionClass = 'min-h-[44px] w-full rounded-lg px-3 py-2 text-left text-xs hover:bg-accent focus-visible:bg-accent'
+  return createPortal(<div ref={ref} role="group" aria-label="Column actions"
+    className="fixed z-[100] rounded-xl border border-border bg-popover p-1.5 shadow-xl" style={{ left: x, top: y, width: w }}>
+    <button type="button" className={actionClass} onClick={() => action(() => columns.autoResizeColumn(menu.columnKey))}>Fit column to content</button>
+    <button type="button" className={actionClass} onClick={() => action(() => columns.setFreezeFirstColumn(!columns.freezeFirstColumn))}>
+      {columns.freezeFirstColumn ? 'Unfreeze first column' : 'Freeze first column'}
+    </button>
+    <button type="button" className={actionClass} onClick={() => action(columns.resetAllColumnWidths)}>Reset column widths</button>
+  </div>, document.body)
 }
 
 function renderRepositoryColumnCell({

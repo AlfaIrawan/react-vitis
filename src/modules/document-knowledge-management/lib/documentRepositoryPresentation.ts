@@ -42,11 +42,11 @@ export function humanizeCode(value: string | null | undefined): string {
     .join(' ')
 }
 
-export function formatRelativeTimestamp(value: string | null | undefined): string {
+export function formatRelativeTimestamp(value: string | null | undefined, observedAt: number): string {
   if (!value) return '-'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  const diffMs = date.getTime() - Date.now()
+  const diffMs = date.getTime() - observedAt
   const absSec = Math.abs(Math.round(diffMs / 1000))
   const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
   if (absSec < 60) return rtf.format(Math.round(diffMs / 1000), 'second')
@@ -68,7 +68,7 @@ export function statusBadgeClass(status: string): string {
   return 'bg-slate-100 text-slate-700 border-slate-200'
 }
 
-export function mapDocumentToRepositoryItem(doc: DocumentResponse, projectName: string): RepositoryItem {
+export function mapDocumentToRepositoryItem(doc: DocumentResponse, projectName: string, observedAt: number): RepositoryItem {
   const taskContext = doc.context_links.find((ctx) => {
     const linkType = (ctx.link_type_code || '').toLowerCase()
     return linkType !== 'project' && linkType !== 'workspace'
@@ -120,7 +120,7 @@ export function mapDocumentToRepositoryItem(doc: DocumentResponse, projectName: 
     documentVersion: typeof doc.version === 'number' ? doc.version : 1,
     status: humanizeCode(doc.status_code),
     tags: doc.tags,
-    updated: formatRelativeTimestamp(doc.updated_date || doc.created_date),
+    updated: formatRelativeTimestamp(doc.updated_date || doc.created_date, observedAt),
     accessScope:
       doc.access_scope_codes.length > 0 ? doc.access_scope_codes.map(humanizeCode).join(' + ') : '-',
     workspace: doc.workspace_id || 'Unassigned',
